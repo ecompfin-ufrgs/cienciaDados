@@ -12,7 +12,7 @@
 
 É o conjunto de funcionalidades que devem ser implementadas para resolver o problema do cliente.
 
-reqfun001 - calcular o beta do modelo CAPM
+reqfun001 - Calcular o beta do modelo CAPM
 
 reqfun002 - Calcular o alfa do modelo CAPM
 
