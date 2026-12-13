@@ -25,13 +25,15 @@ from bl.domain.views import View
 
 
 def prior(market: Market, sigma: pd.DataFrame, params: ModelParameters) -> pd.Series:
-    """Retornos de equilíbrio Π = δ Σ w_mkt, com w_mkt dos market caps."""
+    """Retornos de equilíbrio Π = (δ0.2) Σ w_mkt, com w_mkt dos market caps."""
+    
+    
     pass
 
 
 def posterior(
     pi: pd.Series,
-    views: list[View],
+    views: list[View], 
     sigma: pd.DataFrame,
     params: ModelParameters,
 ) -> pd.Series:
@@ -48,13 +50,13 @@ def optimize(
 ) -> Portfolio:
     """Maximiza w'μ − (δ/2) w'Σw com soma 1, w >= 0 e w <= max_weight.
 
-    Levanta ValueError se não houver solução.
+    Levanta InfeasibleOptimizationError se não houver solução.
     """
     pass
 
 
 def pick_matrix(views: list[View], assets: list[str]) -> tuple[np.ndarray, np.ndarray]:
-    """Monta P e Q; levanta ValueError se houver views duplicadas ou dependentes."""
+    """Monta P e Q; levanta InvalidViewError se houver views duplicadas ou dependentes."""
     pass
 
 

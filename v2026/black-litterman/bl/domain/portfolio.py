@@ -45,7 +45,7 @@ class Portfolio:
         return hash(self.id)
 
     def validate(self) -> None:
-        """Levanta ValueError se as regras não forem atendidas."""
+        """Levanta InvalidPortfolioError se as regras não forem atendidas."""
         pass
 
     def expected_return(self, mu: pd.Series) -> float:

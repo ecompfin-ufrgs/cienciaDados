@@ -18,5 +18,5 @@ class ModelParameters:
         self.validate()
 
     def validate(self) -> None:
-        """Levanta ValueError se as regras não forem atendidas."""
+        """Levanta InvalidParametersError se as regras não forem atendidas."""
         pass

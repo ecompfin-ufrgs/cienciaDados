@@ -20,7 +20,7 @@ class View(ABC):
 
     @abstractmethod
     def validate(self, assets: list[str]) -> None:
-        """Levanta ValueError se algum ativo da view não estiver em assets."""
+        """Levanta InvalidViewError se algum ativo da view não estiver em assets."""
 
 
 @dataclass(frozen=True)
