@@ -35,7 +35,7 @@ O `bl/domain` é usado tanto pelo servidor quanto pelas rotinas locais.
 
 ## 2. Estrutura do repositório
 
-As pastas `data` e `core` estão implementadas. No `domain`, falta só o `model`, ainda com assinaturas e docstrings. As demais pastas estão planejadas.
+As pastas `data`, `core` e `domain` estão implementadas. As demais pastas estão planejadas.
 
 ```text
 v2026/black-litterman/
@@ -297,7 +297,7 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 
 ## 11. Ordem de implementação
 
-1. **Domínio:** implementar os objetos e as funções do modelo e testar com dados fictícios (T-01 a T-09).
+1. **Domínio:** implementar os objetos e as funções do modelo e testar com dados fictícios (T-01 a T-09). Concluída, exceto o T-01, que depende dos números de um exemplo publicado.
 2. **Coleta e cálculos:** implementar `data` e `core` e testar sem rede (T-11, T-12). Concluída.
 3. **Snapshot:** gerar o snapshot na máquina local.
 4. **Backend:** implementar `services` e `api` e publicar no PythonAnywhere.
