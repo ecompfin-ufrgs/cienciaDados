@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 class Market:
     """Mercado de negociação.
 
-    Regras: todo ticker de market_caps existe no universe; market caps > 0.
+    Regras: todo Asset do universe tem market cap > 0.
     """
 
     code: str                          # "B3"
@@ -30,19 +30,18 @@ class Market:
     trading_hours: tuple[time, time]   # (abertura, fechamento)
     calendar: Calendar                 # Calendar.load("B3")
     universe: Mapping[str, Asset]      # ticker -> Asset
-    market_caps: pd.Series             # índice: ticker; valores: R$
-    risk_free: pd.Series               # índice: datas; valores: taxa ao dia
+    risk_free: pd.Series               # índice: datas; valores: taxa ao mês
     benchmark: pd.Series               # índice: datas; valores: Ibovespa
 
     def __post_init__(self) -> None:
         self.validate()
 
     def validate(self) -> None:
-        """Levanta ValueError se as regras não forem atendidas."""
+        """Levanta InvalidMarketError se as regras não forem atendidas."""
         pass
 
     def find_asset(self, ticker: str) -> Asset:
-        """Ativo pelo ticker; levanta ValueError se não existir."""
+        """Ativo pelo ticker; levanta InvalidAssetError se não existir."""
         pass
 
     def list_assets(self) -> list[Asset]:
@@ -50,5 +49,5 @@ class Market:
         pass
 
     def market_portfolio(self, reference_date: date) -> Portfolio:
-        """Carteira de mercado: pesos proporcionais ao market cap."""
+        """Carteira de mercado: pesos proporcionais ao market cap de cada Asset."""
         pass
