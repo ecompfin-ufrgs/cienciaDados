@@ -1,0 +1,7 @@
+# Dados coletados (Yahoo, BCB, B3): ficam só na máquina de quem roda a coleta
+dados/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
