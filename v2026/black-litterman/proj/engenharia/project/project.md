@@ -35,7 +35,7 @@ O `bl/domain` é usado tanto pelo servidor quanto pelas rotinas locais.
 
 ## 2. Estrutura do repositório
 
-As pastas `data` e `core` estão implementadas; o `domain` ainda é esqueleto, com assinaturas e docstrings. As demais pastas estão planejadas.
+As pastas `data` e `core` estão implementadas. No `domain`, falta só o `model`, ainda com assinaturas e docstrings. As demais pastas estão planejadas.
 
 ```text
 v2026/black-litterman/
@@ -43,6 +43,7 @@ v2026/black-litterman/
 │   ├── __main__.py         comandos locais
 │   ├── core.py             simple_returns, excess_returns, covariance
 │   ├── domain/             objetos reais e funções do Black-Litterman
+│   │   ├── errors.py       DomainError e um erro por objeto
 │   │   ├── asset.py        AssetClass, PriceSeries, Asset
 │   │   ├── market.py       Market
 │   │   ├── parameters.py   ModelParameters
@@ -63,7 +64,7 @@ v2026/black-litterman/
 │   └── api/                planejado: rotas HTTP
 ├── frontend/               planejado
 ├── dados/                  dados locais, fora do Git
-├── tests/                  notebooks de desenvolvimento e teste (data.ipynb)
+├── tests/                  notebooks de desenvolvimento e teste (data.ipynb, domain.ipynb)
 └── proj/                   documentos de engenharia e gestão
 ```
 
@@ -89,7 +90,7 @@ Regras principais:
 3. `services` e `api` não importam `data`. O servidor só lê o snapshot.
 4. O frontend não importa `bl` (A-11).
 
-Erros de valor inválido usam `ValueError`, do próprio Python. Na coleta, uma fonte que falha levanta `SourceError`, e a falta de todas as fontes levanta `DataUnavailableError` (`data/errors.py`). Os códigos de erro da API serão definidos com ela.
+Erros de valor inválido usam `ValueError`, do próprio Python. No domínio, cada objeto tem seu erro (`InvalidAssetError`, `InvalidPortfolioError` etc.), todos derivados de `DomainError`, que herda de `ValueError` (`domain/errors.py`). Na coleta, uma fonte que falha levanta `SourceError`, e a falta de todas as fontes levanta `DataUnavailableError` (`data/errors.py`). Os códigos de erro da API serão definidos com ela.
 
 ### 3.1 Paradigmas
 
@@ -199,7 +200,7 @@ COTAHIST, CVM e brapi ficam para as próximas fases.
 |---|---|---|
 | `simple_returns(prices)` | Preços, datas × tickers | Retornos simples |
 | `excess_returns(returns, risk_free)` | Retornos e CDI | Retornos acima do CDI |
-| `covariance(returns, periods_per_year=12)` | Retornos | Σ anualizada, só com as datas em que todos os ativos têm retorno |
+| `covariance(returns, periods_per_year=12)` | Retornos | Σ anualizada, só com as datas em que todos os ativos têm retorno; simétrica e PSD, com o número de condição no log (RF-TRA-06) |
 
 Fluxo: `pipeline` → `build_market` (`simple_returns`, `excess_returns`) → `covariance` → `prior`.
 
@@ -280,7 +281,7 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 | FR-TRA-02 | Planejado |
 | FR-TRA-03 | `core.simple_returns`, `builders.build_asset` |
 | FR-TRA-04 | `core.excess_returns` |
-| FR-TRA-05 | `core.covariance` |
+| FR-TRA-05, RF-TRA-06 | `core.covariance` |
 | FR-MOD-01 | `Market.market_portfolio` |
 | FR-MOD-02 | `model.prior` |
 | FR-MOD-03 | `ModelParameters.delta`; estimação planejada |

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from bl.domain.errors import InvalidViewError
+
 
 @dataclass(frozen=True)
 class View(ABC):
@@ -23,6 +25,13 @@ class View(ABC):
         """Levanta InvalidViewError se algum ativo da view não estiver em assets."""
 
 
+def _require(assets: list[str], *tickers: str) -> None:
+    """Levanta InvalidViewError se algum ticker não estiver em assets."""
+    missing = [t for t in tickers if t not in assets]
+    if missing:
+        raise InvalidViewError(f"view com ativos fora da carteira: {missing}")
+
+
 @dataclass(frozen=True)
 class AbsoluteView(View):
     """Ex.: 'PETR4 renderá 5% a.a. acima do CDI'."""
@@ -31,10 +40,13 @@ class AbsoluteView(View):
 
     def pick_row(self, assets: list[str]) -> np.ndarray:
         """1 na posição do ativo, 0 nas demais."""
-        pass
+        self.validate(assets)
+        row = np.zeros(len(assets))
+        row[assets.index(self.asset)] = 1.0
+        return row
 
     def validate(self, assets: list[str]) -> None:
-        pass
+        _require(assets, self.asset)
 
 
 @dataclass(frozen=True)
@@ -46,8 +58,14 @@ class RelativeView(View):
 
     def pick_row(self, assets: list[str]) -> np.ndarray:
         """1 no ativo comprado, -1 no vendido, 0 nos demais."""
-        pass
+        self.validate(assets)
+        row = np.zeros(len(assets))
+        row[assets.index(self.long_asset)] = 1.0
+        row[assets.index(self.short_asset)] = -1.0
+        return row
 
     def validate(self, assets: list[str]) -> None:
         """Também exige long_asset diferente de short_asset."""
-        pass
+        if self.long_asset == self.short_asset:
+            raise InvalidViewError(f"view relativa com o mesmo ativo dos dois lados: {self.long_asset}")
+        _require(assets, self.long_asset, self.short_asset)
