@@ -11,7 +11,7 @@ import pandas as pd
 
 from bl.domain.errors import InvalidAssetError
 
-TICKER_PATTERN = re.compile(r"[A-Z]{4}\d{1,2}")  # B3: 4 letras + 1 ou 2 dígitos (PETR4, TAEE11)
+TICKER_PATTERN = re.compile(r"[A-Z][A-Z0-9]{3}\d{1,2}")  # B3: 4 caracteres (o 1º letra) + 1 ou 2 dígitos (PETR4, TAEE11, B3SA3)
 
 
 class AssetClass(Enum):
@@ -92,7 +92,7 @@ class Asset:
     def validate(self) -> None:
         """Levanta InvalidAssetError se as regras não forem atendidas.
 
-        Regras: ticker no formato da B3 (4 letras + 1 ou 2 dígitos); retorno e excesso de retorno
+        Regras: ticker no formato da B3 (4 caracteres, o primeiro letra, + 1 ou 2 dígitos); retorno e excesso de retorno
         nas mesmas datas, todas com preço; market cap não vazio e maior que zero.
         """
         if not TICKER_PATTERN.fullmatch(self.ticker):

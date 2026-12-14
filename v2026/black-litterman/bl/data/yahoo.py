@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 import yfinance as yf
@@ -74,26 +74,57 @@ def fetch_benchmark(start: date, end: date, symbol: str = "^BVSP") -> tuple[pd.S
     return series, Provenance.from_data(SOURCE, series)
 
 
-def fetch_market_caps(tickers: list[str]) -> tuple[pd.Series, Provenance]:
-    """Market cap atual de cada ativo: índice = tickers, valores = R$.
+def _last_month_end(as_of: date) -> pd.Timestamp:
+    """Último fim de mês completo até as_of; um mês só está completo depois do seu último dia."""
+    d = min(as_of, date.today() - timedelta(days=1))
+    return pd.Timestamp(d) + pd.Timedelta(days=1) - pd.offsets.MonthEnd(1)
 
-    Só o valor de hoje (Ticker.fast_info["marketCap"]), uma requisição por ativo.
-    Não serve para o backtest; o histórico virá depois da CVM.
-    Atenção: o Yahoo dá o valor da empresa inteira em cada classe (PETR3 e PETR4 iguais).
+
+def fetch_market_caps(tickers: list[str], as_of: date) -> tuple[pd.Series, Provenance]:
+    """Market cap de cada ativo no último dia do mês completo até as_of: ações × fechamento.
+
+    Fechamento: último pregão do mês, sem ajuste por proventos (o Close do yfinance já vem
+    na base de desdobramentos atual). Ações: quantidade atual (fast_info["shares"]), na mesma base.
+    É a mesma conta do marketCap do Yahoo (shares × último preço), só que com o preço do fim do mês.
+    Para meses antigos a quantidade de ações pode ter mudado; o histórico virá da CVM.
+    Atenção: o Yahoo usa a quantidade da empresa inteira em cada classe (PETR3 e PETR4).
     """
+    month_end = _last_month_end(as_of)
+    symbols = [f"{t}{SUFFIX}" for t in tickers]
+    try:
+        raw = yf.download(
+            symbols,
+            start=month_end.replace(day=1).date(),
+            end=(month_end + pd.Timedelta(days=1)).date(),
+            interval="1d",
+            auto_adjust=False,  # Close sem ajuste por proventos
+            progress=False,
+        )
+    except Exception as e:  # falha de rede ou mudança na API do Yahoo
+        raise SourceError(f"falha no download do yfinance: {e}") from e
+    if raw.empty:
+        raise SourceError(f"yfinance não devolveu preços para {symbols} em {month_end.date():%m/%Y}")
+
+    close = raw["Close"]
+    if isinstance(close, pd.Series):  # garante DataFrame mesmo com um símbolo só
+        close = close.to_frame(symbols[0])
+    last_close = close.ffill().iloc[-1]  # último pregão do mês de cada ativo
+
     caps: dict[str, float] = {}
     missing: list[str] = []
-    for t in tickers:
+    for t, s in zip(tickers, symbols):
         try:
-            cap = yf.Ticker(f"{t}{SUFFIX}").fast_info["marketCap"]
+            shares = yf.Ticker(s).fast_info["shares"]
         except Exception:  # ticker inválido: o yfinance levanta erros variados
-            cap = None
-        if cap is None or pd.isna(cap) or cap <= 0:
+            shares = None
+        price = last_close.get(s)
+        if shares is None or price is None or pd.isna(shares) or pd.isna(price) or shares <= 0:
             missing.append(t)
         else:
-            caps[t] = float(cap)
+            caps[t] = float(shares) * float(price)
 
     if missing:
         raise SourceError(f"sem market cap no yfinance para: {missing}")
 
-    return pd.Series(caps, name="market_cap"), Provenance.snapshot(SOURCE)
+    d = month_end.date()
+    return pd.Series(caps, name="market_cap"), Provenance(SOURCE, datetime.now(timezone.utc), d, d)

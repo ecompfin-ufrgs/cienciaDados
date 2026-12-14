@@ -14,7 +14,7 @@ class ModelParameters:
 
     tau: float = 0.05         # incerteza do prior
     delta: float = 2.5        # aversão ao risco
-    max_weight: float = 0.20  # peso máximo por ativo
+    max_weight: float = 0.50  # peso máximo por ativo (padrão 50%; 1.0 = sem limite)
 
     def __post_init__(self) -> None:
         self.validate()

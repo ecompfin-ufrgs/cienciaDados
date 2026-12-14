@@ -22,8 +22,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 
-from bl.domain.errors import InfeasibleOptimizationError, InvalidMarketError, InvalidViewError
-from bl.domain.market import Market
+from bl.domain.errors import InfeasibleOptimizationError, InvalidViewError
 from bl.domain.parameters import ModelParameters
 from bl.domain.portfolio import Portfolio, Strategy
 from bl.domain.views import View
@@ -43,22 +42,24 @@ def _align(series: pd.Series, sigma: pd.DataFrame, what: str) -> np.ndarray:
     return series.loc[sigma.index].to_numpy(dtype=float)
 
 
-def _market_weights(market: Market, tickers: list[str]) -> pd.Series:
-    """w_mkt dos tickers pedidos, renormalizado para somar 1 (A-06)."""
-    latest = max(a.market_cap.index.max() for a in market.list_assets())
-    weights = market.market_portfolio(latest.date()).weights
-    missing = [t for t in tickers if t not in weights.index]
-    if missing:
-        raise InvalidMarketError(f"ativos fora do mercado: {missing}")
-    w = weights.loc[tickers]
-    return w / w.sum()
+def _market_weights(market_caps: pd.Series, sigma: pd.DataFrame) -> np.ndarray:
+    """w_mkt na ordem de sigma.index: market caps dos ativos de Σ, renormalizados para somar 1 (A-06)."""
+    caps = _align(market_caps, sigma, "market_caps")
+    if not (caps > 0).all():
+        raise ValueError("market caps devem ser maiores que zero")
+    return caps / caps.sum()
 
 
-def prior(market: Market, sigma: pd.DataFrame, params: ModelParameters) -> pd.Series:
-    """Retornos de equilíbrio Π = δ Σ w_mkt, com w_mkt dos market caps."""
+def prior(market_caps: pd.Series, sigma: pd.DataFrame, params: ModelParameters) -> pd.Series:
+    """Retornos de equilíbrio Π = δ Σ w_mkt, com w_mkt dos market caps.
+
+    market_caps: índice = tickers; pode ter ativos a mais. Só a proporção importa,
+    então também servem os pesos da carteira de mercado (Market.market_portfolio).
+    Local: prior(market.market_portfolio(data).weights, ...); servidor: prior(snapshot["market_caps"], ...).
+    """
     _check_sigma(sigma)
-    w = _market_weights(market, list(sigma.index))
-    pi = params.delta * sigma.to_numpy() @ w.to_numpy()
+    w = _market_weights(market_caps, sigma)
+    pi = params.delta * sigma.to_numpy() @ w
     return pd.Series(pi, index=sigma.index, name="pi")
 
 

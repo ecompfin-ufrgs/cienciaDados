@@ -3,7 +3,8 @@
 SOURCES diz, para cada conjunto, quais fontes tentar e em que ordem.
 Uma fonte que falha, ou que entrega dado inválido, levanta SourceError;
 o pipeline registra no log e tenta a próxima. O pipeline sempre baixa de novo:
-ler o que já foi gravado é com storage.load.
+ler o que já foi gravado é com storage.load. Exceção: o CDI (USE_LAST_SAVED)
+volta para o último dado gravado quando todas as fontes falham.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import pandas as pd
 from bl.data.bcb import fetch_cdi
 from bl.data.errors import DataUnavailableError, SourceError
 from bl.data.provenance import Provenance
-from bl.data.storage import DATA_DIR, save
+from bl.data.storage import DATA_DIR, exists, load, save
 from bl.data.yahoo import fetch_benchmark, fetch_market_caps, fetch_prices
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,8 @@ SOURCES: dict[str, list[Callable[..., tuple[pd.DataFrame | pd.Series, Provenance
 TIME_SERIES = {"prices", "benchmark", "cdi"}
 # conjuntos que não podem ter valor <= 0 (o CDI pode, em tese, ser zero)
 POSITIVE = {"prices", "benchmark", "market_caps"}
+# conjuntos que, se todas as fontes falharem, usam o último dado gravado (a API do BCB cai com frequência)
+USE_LAST_SAVED = {"cdi"}
 
 
 def _validate(dataset: str, data: pd.DataFrame | pd.Series) -> None:
@@ -76,7 +79,9 @@ def run_dataset(
     params vão direto para a função da fonte (ex.: tickers, start, end).
     Uma fonte que falha (SourceError) é registrada no log e a próxima é tentada.
     O dado aceito é gravado pelo storage em directory/<dataset>.parquet.
-    Levanta DataUnavailableError se nenhuma fonte entregar o dado.
+    Se todas falharem e o conjunto estiver em USE_LAST_SAVED, usa o último dado gravado
+    em directory, com aviso no log; o Provenance gravado diz de quando ele é.
+    Levanta DataUnavailableError se nenhuma fonte entregar o dado (e não houver dado gravado a usar).
     """
     if dataset not in SOURCES:
         raise ValueError(f"conjunto desconhecido: {dataset!r}; conhecidos: {sorted(SOURCES)}")
@@ -92,6 +97,12 @@ def run_dataset(
             continue
         save(data, dataset, provenance, directory)  # save
         logger.info("%s: %s gravado (%s)", dataset, fetch.__name__, provenance.to_dict())
+        return data, provenance
+
+    if dataset in USE_LAST_SAVED and exists(dataset, directory):
+        data, provenance = load(dataset, directory)
+        logger.warning("%s: todas as fontes falharam; usando o último dado gravado (%s)",
+                       dataset, provenance.to_dict())
         return data, provenance
 
     raise DataUnavailableError(f"{dataset}: nenhuma fonte entregou o dado ({'; '.join(failures)})")

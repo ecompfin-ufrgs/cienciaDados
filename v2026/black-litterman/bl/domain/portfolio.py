@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from enum import Enum
 from uuid import uuid4
@@ -90,3 +90,26 @@ class Portfolio:
         table = pd.DataFrame({"esta": self.weights, "outra": other.weights}).fillna(0.0)
         table["diferença"] = table["esta"] - table["outra"]
         return table
+
+    def to_dict(self) -> dict:
+        """Dicionário pronto para JSON; from_dict faz o caminho de volta."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "reference_date": self.reference_date.isoformat(),
+            "strategy": self.strategy.value if self.strategy else None,
+            "parameters": asdict(self.parameters) if self.parameters else None,
+            "weights": {t: float(w) for t, w in self.weights.items()},
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Portfolio:
+        """Recria a carteira de to_dict, com o mesmo id (é a mesma carteira)."""
+        return cls(
+            weights=pd.Series(d["weights"], dtype=float),
+            reference_date=date.fromisoformat(d["reference_date"]),
+            name=d["name"],
+            strategy=Strategy(d["strategy"]) if d["strategy"] else None,
+            parameters=ModelParameters(**d["parameters"]) if d["parameters"] else None,
+            id=d["id"],
+        )
