@@ -71,14 +71,16 @@ v2026/black-litterman/
 │   └── api/                planejado: rotas HTTP
 ├── frontend/               planejado
 ├── dados/                  dados locais, snapshot e carteiras, fora do Git
-├── tests/                  notebooks de desenvolvimento e teste
-│                           (data, domain, study, services)
+├── tests/                  notebooks de desenvolvimento (data, domain, study, services)
+│                           e testes pytest (test_core, test_domain, test_data, test_services)
 └── proj/                   documentos de engenharia e gestão
 ```
 
 A pasta `dados/` está no `.gitignore` (A-16).
 
-Toda função é escrita e testada primeiro num notebook de `tests/`. A função em teste fica definida nas células; as dependências já prontas no `bl` são importadas. Depois de testada, ela vai para o módulo.
+Toda função é escrita e testada primeiro num notebook de `tests/`. A função em teste fica definida nas células; as dependências já prontas no `bl` são importadas. Depois de testada, ela vai para o módulo, e os testes vão para os arquivos `test_*.py`.
+
+Os testes `pytest` rodam da pasta `black-litterman` com `python -m pytest tests`. Eles não acessam a rede: as fontes do Yahoo e do BCB são trocadas por funções falsas (tests.md).
 
 ## 3. Camadas e dependências
 
