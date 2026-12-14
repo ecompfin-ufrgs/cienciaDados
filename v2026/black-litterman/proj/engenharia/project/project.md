@@ -17,7 +17,7 @@ A arquitetura separa o que coleta dados do que atende o usuário:
      |             |                                       | HTTP / JSON
      v             v                                       v
  +-------------------+                              +-------------+
- | bl/data           |  coleta e origem             | bl/api      |  planejado
+ | bl/data           |  coleta e origem             | bl/api      |  rotas HTTP
  +-------------------+                              +-------------+
           |                                                |
           v                                                v
@@ -68,7 +68,8 @@ v2026/black-litterman/
 │   │   └── portfolio_builder.py  load_snapshot, build_portfolio, market_portfolio,
 │   │                             save_portfolio, load_portfolio
 │   ├── backtest/           planejado: walk-forward e métricas
-│   └── api/                planejado: rotas HTTP
+│   └── api/                rotas HTTP (Flask)
+│       └── app.py          create_app: /api/health, /api/assets, /api/portfolio
 ├── frontend/               planejado
 ├── dados/                  dados locais, snapshot e carteiras, fora do Git
 ├── tests/                  notebooks de desenvolvimento (data, domain, study, services)
@@ -92,7 +93,7 @@ Os testes `pytest` rodam da pasta `black-litterman` com `python -m pytest tests`
 | `study` | Local | Geração do snapshot; seleção e market cap histórico planejados | `domain`, `core`, `data` |
 | `backtest` | Local | Planejado | `domain`, `core`, `data` |
 | `services` | Local e servidor | Casos de uso da carteira, a partir do snapshot | `domain` |
-| `api` | Servidor | Planejado | `domain`, `services` |
+| `api` | Servidor | Rotas HTTP em Flask sobre o `services` | `domain`, `services` |
 | `__main__` | Local | Comandos `snapshot` e `carteira` | `data`, `study`, `services`, `domain` |
 | `frontend` | A definir | Interface | Somente a API, por HTTP |
 
@@ -103,7 +104,7 @@ Regras principais:
 3. `services` e `api` não importam `data`. O servidor só lê o snapshot.
 4. O frontend não importa `bl` (A-11).
 
-Erros de valor inválido usam `ValueError`, do próprio Python. No domínio, cada objeto tem seu erro (`InvalidAssetError`, `InvalidPortfolioError` etc.), todos derivados de `DomainError`, que herda de `ValueError` (`domain/errors.py`). Na coleta, uma fonte que falha levanta `SourceError`, e a falta de todas as fontes levanta `DataUnavailableError` (`data/errors.py`). Os códigos de erro da API serão definidos com ela.
+Erros de valor inválido usam `ValueError`, do próprio Python. No domínio, cada objeto tem seu erro (`InvalidAssetError`, `InvalidPortfolioError` etc.), todos derivados de `DomainError`, que herda de `ValueError` (`domain/errors.py`). Na coleta, uma fonte que falha levanta `SourceError`, e a falta de todas as fontes levanta `DataUnavailableError` (`data/errors.py`). Na API, todos viram respostas no formato `{"error": {"code", "message"}}` (§5.6).
 
 ### 3.1 Paradigmas
 
@@ -334,7 +335,49 @@ Papel de cada camada no fluxo:
 - **`data` e `core`:** só na máquina local; buscam os dados e calculam Σ.
 - **`study`:** junta tudo num arquivo só, o snapshot.
 - **`domain`:** a matemática do Black-Litterman e os objetos (views, parâmetros, `Portfolio`), sem I/O.
-- **`services`:** liga o snapshot ao `domain`. É a camada que a API vai chamar, no lugar do `__main__`.
+- **`services`:** liga o snapshot ao `domain`. É a camada que a API chama, no lugar do `__main__`.
+
+### 5.6 API
+
+A API (`bl/api/app.py`, Flask) é a porta do servidor: o frontend pede por HTTP e recebe JSON (A-11).
+Ela só traduz JSON em objetos do domínio, chama o `services` e devolve o resultado; a conta é a mesma do comando `carteira`.
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/health` | Confere se o servidor está no ar |
+| `GET /api/assets` | Catálogo: ativos do snapshot, data dos dados e origem de cada dado (FR-API-01) |
+| `POST /api/portfolio` | Carteira BL dos ativos, views e parâmetros recebidos, com a de mercado para comparar (FR-API-02) |
+
+Pedido da carteira (as views no formato do `View.to_dict`; `tau`, `max_weight` e `name` são opcionais):
+
+```json
+{"tickers": ["PETR4", "VALE3", "ITUB4", "WEGE3", "ABEV3"],
+ "views": [{"type": "absolute", "asset": "WEGE3", "expected_return": 0.10},
+           {"type": "relative", "long_asset": "ITUB4", "short_asset": "VALE3", "expected_return": 0.03}],
+ "max_weight": 0.5, "tau": 0.05, "name": "Minha carteira"}
+```
+
+Resposta: `data_as_of`; `portfolio` (o `Portfolio.to_dict()`, com pesos, parâmetros usados e views);
+`market_weights`; `expected_returns` (`pi` e `mu`); `metrics` (retorno esperado e volatilidade da BL e da de mercado).
+δ vem do snapshot. A API não grava a carteira (§7).
+
+Erros (FR-API-04): sempre `{"error": {"code", "message"}}`, com mensagem em português (RNF-09).
+
+| Código | Status | Quando |
+|---|---|---|
+| `INVALID_REQUEST` | 400 | Corpo fora do formato, campo faltando, ticker fora do snapshot ou repetido |
+| `INVALID_VIEW` | 400 | View incompleta, de tipo desconhecido, com ativo não escolhido, duplicada ou dependente |
+| `INVALID_PARAMETERS` | 400 | `tau` ou `max_weight` não numérico ou fora das regras |
+| `INFEASIBLE_OPTIMIZATION` | 400 | Poucos ativos para o peso máximo, ou otimização sem solução |
+| `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNSUPPORTED_MEDIA_TYPE` | 404, 405, 415 | Rota inexistente, método errado, corpo que não é JSON |
+| `SNAPSHOT_UNAVAILABLE` | 503 | Servidor sem snapshot (T-15) |
+| `INTERNAL_ERROR` | 500 | Qualquer outra falha; o traceback fica só no log |
+
+- **`create_app(snapshot_path)`:** fábrica do app; os testes passam um snapshot fictício.
+- **O snapshot é lido a cada requisição:** um snapshot novo vale sem reiniciar o servidor.
+- **Tratadores de erro (`@app.errorhandler`):** as rotas não têm `try/except`. Os erros do domínio
+  (`DomainError`, que é `ValueError`) viram 400, com o código escolhido pelo tipo do erro.
+- **Rodar localmente:** `flask --app bl.api.app run` e abrir `http://127.0.0.1:5000/api/assets`.
 
 ## 6. Planejado
 
@@ -342,7 +385,7 @@ As partes abaixo seguem as decisões da análise, mas ainda não têm assinatura
 
 - **`study`:** seleção por liquidez com o COTAHIST, market cap histórico com a CVM e de-para de tickers.
 - **`backtest`:** walk-forward sem views, custos de transação, benchmarks e métricas (A-03, A-13, A-17).
-- **`api`:** rotas HTTP sobre o `services` (A-11) e envio do snapshot ao PythonAnywhere.
+- **Publicação:** a API no PythonAnywhere e o envio do snapshot ao servidor.
 - **`frontend`:** interface sobre a API.
 - **Acompanhamento:** marcação a mercado de uma carteira pronta, com a brapi (A-18).
 - **Tratamento de dados:** regra de dados faltantes (FR-TRA-02). O alinhamento já é feito pelo fim do mês, e um preço faltando vira retorno vazio, sem preenchimento.
@@ -353,7 +396,7 @@ As partes abaixo seguem as decisões da análise, mas ainda não têm assinatura
 |---|---|---|
 | Código e documentos | Sim | Sim |
 | Snapshot | Não | Sim |
-| Carteiras gravadas (`dados/carteiras/`) | Não | A definir |
+| Carteiras gravadas (`dados/carteiras/`) | Não | A definir; a API ainda não grava carteiras |
 | Séries de preços do Yahoo | Não | Não |
 | COTAHIST e dados da Bloomberg | Não | Não |
 | Quantidade de ações da CVM | Pode entrar, com atribuição | Não |
@@ -367,6 +410,7 @@ As partes abaixo seguem as decisões da análise, mas ainda não têm assinatura
 | `bizdays` | Calendários B3 e ANBIMA |
 | `yfinance` | Coleta de preços e market cap |
 | `requests` | Coleta do CDI |
+| `flask` | API (servidor) |
 | `pyarrow` | Gravação em Parquet |
 
 O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
@@ -393,6 +437,8 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 | Carteira guardada como `Portfolio`, um JSON por id | Mantém a identidade da carteira | Equipe, 2026-12-13 |
 | A carteira guarda as views com que foi montada | Sem as views, a carteira gravada não pode ser explicada nem reproduzida | Equipe, 2026-12-13 |
 | `services` separado do `domain` | O `domain` não faz I/O; o `services` é chamado pelos comandos e pela API | §3 |
+| API em Flask | Opção inicial do RNF-01; roda como app WSGI no PythonAnywhere | Equipe, 2026-12-13 |
+| A API lê o snapshot a cada requisição | O arquivo é pequeno, e um snapshot novo vale sem reiniciar | Equipe, 2026-12-13 |
 
 ## 10. Rastreabilidade
 
@@ -420,21 +466,23 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 | FR-MOD-11 | `Portfolio.compare` |
 | FR-MOD-12 | `Portfolio.expected_return`, `Portfolio.volatility` |
 | Origem dos dados (NFR) | `data/provenance.py`, `data/storage.py`, `data/pipeline.py` |
-| FR-API-02 (T-14) | `services/portfolio_builder.py` (`build_portfolio`); as rotas estão planejadas |
-| FR-SEL, FR-BKT, FR-UI, demais FR-API | Planejado |
+| FR-API-01 | `api/app.py` (`GET /api/assets`) |
+| FR-API-02 (T-14, T-16, T-17) | `api/app.py` (`POST /api/portfolio`) sobre `services/portfolio_builder.py` |
+| FR-API-04 | `api/app.py` (`register_error_handlers`, `parse_portfolio_request`) |
+| FR-COL-08 (T-15) | `api/app.py`: sem snapshot, 503 `SNAPSHOT_UNAVAILABLE` |
+| FR-SEL, FR-BKT, FR-UI, FR-API-03 | Planejado |
 
 ## 11. Ordem de implementação
 
 1. **Domínio:** implementar os objetos e as funções do modelo e testar com dados fictícios (T-01 a T-09). Concluída, exceto o T-01, que depende dos números de um exemplo publicado.
 2. **Coleta e cálculos:** implementar `data` e `core` e testar sem rede (T-11, T-12). Concluída.
 3. **Snapshot:** gerar o snapshot na máquina local. Concluída, com os comandos `python -m bl snapshot` e `python -m bl carteira`.
-4. **Backend:** implementar `services` e `api` e publicar no PythonAnywhere. O `services` está feito; faltam a `api` e a publicação.
+4. **Backend:** implementar `services` e `api` e publicar no PythonAnywhere. O `services` e a `api` estão feitos e testados (T-14 a T-17); falta a publicação.
 5. **Estudo e backtest:** COTAHIST, CVM e motor do backtest.
 6. **Frontend.**
 
 ## 12. Pontos em aberto
 
-- Framework da API: Flask (opção inicial) ou FastAPI, conforme o suporte do PythonAnywhere.
 - Hospedagem do frontend.
 - Calendário B3 da `bizdays`: a versão instalada termina em 31/12/2025.
 - Market cap com duas classes da mesma empresa (ex.: PETR3 e PETR4): manter só a mais líquida ou dividir pela quantidade de ações de cada classe.
