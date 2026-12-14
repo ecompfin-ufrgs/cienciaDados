@@ -18,7 +18,7 @@ from bl.domain.errors import (
 from bl.domain.model import _combine, omega, optimize, pick_matrix, posterior, prior
 from bl.domain.parameters import ModelParameters
 from bl.domain.portfolio import Portfolio, Strategy
-from bl.domain.views import AbsoluteView, RelativeView
+from bl.domain.views import AbsoluteView, RelativeView, view_from_dict
 
 D = date(2026, 11, 30)
 LIVRE = ModelParameters(max_weight=1.0)  # sem limite de peso
@@ -70,11 +70,26 @@ def test_carteira_compare():
 
 
 def test_carteira_to_dict_from_dict():
+    views = [AbsoluteView(0.10, "AAAA3"), RelativeView(0.03, "BBBB4", "AAAA3")]
     p = Portfolio(weights=pd.Series({"AAAA3": 0.7, "BBBB4": 0.3}), reference_date=D, name="BL",
-                  strategy=Strategy.BLACK_LITTERMAN, parameters=ModelParameters())
+                  strategy=Strategy.BLACK_LITTERMAN, parameters=ModelParameters(), views=views)
+    assert p.views == tuple(views)  # lista vira tupla
     volta = Portfolio.from_dict(json.loads(json.dumps(p.to_dict())))
     assert volta == p and volta.weights.equals(p.weights)
     assert volta.parameters == p.parameters and volta.strategy is p.strategy
+    assert volta.views == p.views
+
+
+def test_carteira_sem_views():
+    p = _carteira({"AAAA3": 1.0})
+    assert p.views == () and p.to_dict()["views"] == []
+    antiga = {k: v for k, v in p.to_dict().items() if k != "views"}  # gravada antes de existir o campo
+    assert Portfolio.from_dict(antiga).views == ()
+
+
+def test_carteira_com_view_de_ativo_fora():
+    with pytest.raises(InvalidViewError):
+        Portfolio(pd.Series({"AAAA3": 1.0}), D, "x", views=[AbsoluteView(0.1, "ZZZZ3")])
 
 
 # ---------- views ----------
@@ -83,6 +98,16 @@ def test_pick_row():
     assets = ["AAAA3", "BBBB4", "CCCC3"]
     assert list(AbsoluteView(0.1, "BBBB4").pick_row(assets)) == [0, 1, 0]
     assert list(RelativeView(0.02, "CCCC3", "AAAA3").pick_row(assets)) == [-1, 0, 1]
+
+
+@pytest.mark.parametrize("view", [AbsoluteView(0.1, "AAAA3"), RelativeView(-0.025, "BBBB4", "CCCC3")])
+def test_view_to_dict_from_dict(view):
+    assert view_from_dict(json.loads(json.dumps(view.to_dict()))) == view
+
+
+def test_view_tipo_desconhecido():
+    with pytest.raises(InvalidViewError):
+        view_from_dict({"type": "outra", "expected_return": 0.1})
 
 
 @pytest.mark.parametrize("view", [AbsoluteView(0.1, "ZZZZ3"), RelativeView(0.1, "AAAA3", "AAAA3")])
@@ -180,8 +205,11 @@ def test_t08_restricoes():
     s = pd.DataFrame(np.outer(vol, vol) * corr, index=tick, columns=tick)
     caps = pd.Series(np.linspace(800, 100, 8), index=tick)
     params = ModelParameters(max_weight=0.20)
-    mu = posterior(prior(caps, s, params), [AbsoluteView(0.30, tick[-1])], s, params)
-    w = optimize(mu, s, params, D, "x").weights
+    views = [AbsoluteView(0.30, tick[-1])]
+    mu = posterior(prior(caps, s, params), views, s, params)
+    carteira = optimize(mu, s, params, D, "x", views)
+    assert carteira.views == tuple(views)  # a carteira registra as views
+    w = carteira.weights
     assert w.sum() == pytest.approx(1, abs=1e-6)
     assert (w >= 0).all() and (w <= 0.20 + 1e-6).all()
 

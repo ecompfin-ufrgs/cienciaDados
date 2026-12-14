@@ -50,6 +50,14 @@ def parse_view(text: str) -> View:
     return RelativeView(q, long_asset=first, short_asset=second) if second else AbsoluteView(q, first)
 
 
+def format_view(view: View) -> str:
+    """Inverso de parse_view: AbsoluteView(0.10, 'WEGE3') -> 'WEGE3=10%'; RelativeView -> 'ITUB4>BBDC4=3%'."""
+    q = f"{view.expected_return * 100:g}%"
+    if isinstance(view, RelativeView):
+        return f"{view.long_asset}>{view.short_asset}={q}"
+    return f"{view.asset}={q}"
+
+
 def _cmd_snapshot(args: argparse.Namespace) -> None:
     snap = make_snapshot(args.tickers, args.start, args.end, delta=args.delta)
     save_snapshot(snap, args.snapshot)
@@ -75,6 +83,7 @@ def _cmd_carteira(args: argparse.Namespace, views: list[View]) -> None:
     table = carteira.compare(mercado).rename(columns={"esta": "BL", "outra": "mercado"})
     table = table.join(retornos.rename(columns={"equilíbrio": "Π", "posterior": "μ"}))
     print(f"{carteira.name} | dados até {snap['data_as_of']} | peso máximo {params.max_weight:.0%}")
+    print(f"views: {', '.join(format_view(v) for v in carteira.views) or 'nenhuma'}")
     print("pesos e retornos esperados (Π, μ: % a.a. acima do CDI)")
     print((table * 100).round(1).to_string(float_format="{:.1f}%".format))
     print(f"retorno esperado (μ): BL {carteira.expected_return(mu):.1%} | mercado {mercado.expected_return(mu):.1%}")

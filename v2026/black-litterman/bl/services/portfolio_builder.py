@@ -79,10 +79,10 @@ def build_portfolio(
     params: ModelParameters,
     name: str,
 ) -> Portfolio:
-    """Carteira Black-Litterman dos ativos escolhidos, na data dos dados do snapshot."""
+    """Carteira Black-Litterman dos ativos escolhidos, na data dos dados do snapshot; guarda as views."""
     mu = expected_returns(snapshot, tickers, views, params)["posterior"]
     sigma = snapshot["sigma"].loc[tickers, tickers]
-    return optimize(mu, sigma, params, snapshot["data_as_of"], name)
+    return optimize(mu, sigma, params, snapshot["data_as_of"], name, views)
 
 
 def market_portfolio(snapshot: dict, tickers: list[str]) -> Portfolio:

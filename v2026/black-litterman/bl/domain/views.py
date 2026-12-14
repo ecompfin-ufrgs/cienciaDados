@@ -24,6 +24,10 @@ class View(ABC):
     def validate(self, assets: list[str]) -> None:
         """Levanta InvalidViewError se algum ativo da view não estiver em assets."""
 
+    @abstractmethod
+    def to_dict(self) -> dict:
+        """Dicionário pronto para JSON; view_from_dict faz o caminho de volta."""
+
 
 def _require(assets: list[str], *tickers: str) -> None:
     """Levanta InvalidViewError se algum ticker não estiver em assets."""
@@ -48,6 +52,9 @@ class AbsoluteView(View):
     def validate(self, assets: list[str]) -> None:
         _require(assets, self.asset)
 
+    def to_dict(self) -> dict:
+        return {"type": "absolute", "asset": self.asset, "expected_return": self.expected_return}
+
 
 @dataclass(frozen=True)
 class RelativeView(View):
@@ -69,3 +76,16 @@ class RelativeView(View):
         if self.long_asset == self.short_asset:
             raise InvalidViewError(f"view relativa com o mesmo ativo dos dois lados: {self.long_asset}")
         _require(assets, self.long_asset, self.short_asset)
+
+    def to_dict(self) -> dict:
+        return {"type": "relative", "long_asset": self.long_asset, "short_asset": self.short_asset,
+                "expected_return": self.expected_return}
+
+
+def view_from_dict(d: dict) -> View:
+    """Recria a view de to_dict. Levanta InvalidViewError se o tipo for desconhecido."""
+    if d["type"] == "absolute":
+        return AbsoluteView(d["expected_return"], d["asset"])
+    if d["type"] == "relative":
+        return RelativeView(d["expected_return"], d["long_asset"], d["short_asset"])
+    raise InvalidViewError(f"tipo de view desconhecido: {d['type']!r}")

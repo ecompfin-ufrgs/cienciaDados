@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from bl.__main__ import main, parse_view
+from bl.__main__ import format_view, main, parse_view
 from bl.domain.errors import InvalidViewError
 from bl.domain.parameters import ModelParameters
 from bl.domain.portfolio import Strategy
@@ -51,6 +51,8 @@ def test_build_portfolio_com_view(snap):
     assert (bl.weights <= 0.5 + 1e-6).all()
     assert bl.weights["DDDD3"] > mercado.weights["DDDD3"]
     assert bl.reference_date == DATA_AS_OF and bl.strategy is Strategy.BLACK_LITTERMAN
+    assert bl.views == (AbsoluteView(0.15, "DDDD3"),)  # a carteira guarda as views
+    assert mercado.views == ()
 
 
 def test_expected_returns(snap):
@@ -88,6 +90,7 @@ def test_carteira_gravada_volta_igual(snap, tmp_path):
     assert path.name == f"{bl.id}.json"
     volta = load_portfolio(path)
     assert volta == bl and volta.weights.equals(bl.weights) and volta.parameters == bl.parameters
+    assert volta.views == bl.views
 
 
 # ---------- __main__ ----------
@@ -99,6 +102,20 @@ def test_carteira_gravada_volta_igual(snap, tmp_path):
 ])
 def test_parse_view(texto, view):
     assert parse_view(texto) == view
+
+
+@pytest.mark.parametrize("view, texto", [
+    (AbsoluteView(0.10, "WEGE3"), "WEGE3=10%"),
+    (RelativeView(0.03, "ITUB4", "BBDC4"), "ITUB4>BBDC4=3%"),
+])
+def test_format_view(view, texto):
+    assert format_view(view) == texto
+
+
+@pytest.mark.parametrize("texto", ["WEGE3=10", "ITUB4>BBDC4=3", "PETR4=-2,5", "VALE3=0,25"])
+def test_format_view_e_o_inverso_de_parse_view(texto):
+    v = parse_view(texto)
+    assert parse_view(format_view(v)) == v
 
 
 @pytest.mark.parametrize("texto", ["WEGE3", "WEGE3=dez", "A>B>C=1", "=10"])
@@ -113,10 +130,13 @@ def test_comando_carteira(snapshot_path, tmp_path, capsys):
                    "--tickers", *ESCOLHA, "--view", "DDDD3=15"])
     assert codigo == 0
     saida = capsys.readouterr().out
+    assert "views: DDDD3=15%" in saida
     assert "retorno esperado" in saida and "volatilidade" in saida
     gravadas = list(pasta.glob("*.json"))
     assert len(gravadas) == 1
-    assert load_portfolio(gravadas[0]).weights.sum() == pytest.approx(1)
+    carteira = load_portfolio(gravadas[0])
+    assert carteira.weights.sum() == pytest.approx(1)
+    assert carteira.views == (AbsoluteView(0.15, "DDDD3"),)  # as views do comando ficam gravadas
 
 
 def test_comando_carteira_erros(snapshot_path, tmp_path, capsys):

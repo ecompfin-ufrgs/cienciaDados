@@ -16,6 +16,7 @@ Tipos (A-23): entradas e saídas com tickers como rótulos; por dentro, numpy na
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from datetime import date
 
 import numpy as np
@@ -91,8 +92,11 @@ def optimize(
     params: ModelParameters,
     reference_date: date,
     name: str,
+    views: Sequence[View] = (),
 ) -> Portfolio:
     """Maximiza w'μ − (δ/2) w'Σw com soma 1, w >= 0 e w <= max_weight.
+
+    views: as views usadas para chegar a mu; não entram na conta, só ficam registradas na carteira.
 
     Levanta InfeasibleOptimizationError se não houver solução.
     """
@@ -126,6 +130,7 @@ def optimize(
         name=name,
         strategy=Strategy.BLACK_LITTERMAN,
         parameters=params,
+        views=tuple(views),
     )
 
 

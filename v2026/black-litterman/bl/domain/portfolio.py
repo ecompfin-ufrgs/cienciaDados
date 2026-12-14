@@ -12,6 +12,7 @@ import pandas as pd
 
 from bl.domain.errors import InvalidPortfolioError
 from bl.domain.parameters import ModelParameters
+from bl.domain.views import View, view_from_dict
 
 WEIGHT_TOLERANCE = 1e-6  # o otimizador às vezes devolve −1e-12 no lugar de 0
 
@@ -29,7 +30,8 @@ class Portfolio:
     """Ativos com seus pesos em uma data.
 
     É uma entidade: igualdade e hash usam só o id.
-    Regras: pesos somam 1 (tolerância 1e-6), não negativos, sem tickers repetidos.
+    Regras: pesos somam 1 (tolerância 1e-6), não negativos, sem tickers repetidos;
+    as views (as usadas na carteira BL) citam só ativos da carteira.
     Contas em numpy, na ordem de sigma.index (ou de mu.index) (A-23).
     """
 
@@ -38,9 +40,11 @@ class Portfolio:
     name: str                                 # "BL top 10 - mai/2026"
     strategy: Strategy | None = None          # None = informada à mão
     parameters: ModelParameters | None = None
+    views: tuple[View, ...] = ()              # views usadas na carteira BL; () na de mercado
     id: str = field(default_factory=lambda: uuid4().hex)
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "views", tuple(self.views))  # aceita lista; guarda tupla (imutável)
         self.validate()
 
     def __eq__(self, other: object) -> bool:
@@ -60,6 +64,8 @@ class Portfolio:
             raise InvalidPortfolioError("pesos negativos")
         if abs(w.sum() - 1) > WEIGHT_TOLERANCE:
             raise InvalidPortfolioError(f"pesos somam {w.sum():.6f}, e não 1")
+        for v in self.views:
+            v.validate(list(w.index))  # InvalidViewError se a view citar ativo fora da carteira
 
     def _check_tickers(self, index: pd.Index) -> None:
         missing = self.weights.index.difference(index)
@@ -100,6 +106,7 @@ class Portfolio:
             "strategy": self.strategy.value if self.strategy else None,
             "parameters": asdict(self.parameters) if self.parameters else None,
             "weights": {t: float(w) for t, w in self.weights.items()},
+            "views": [v.to_dict() for v in self.views],
         }
 
     @classmethod
@@ -111,5 +118,6 @@ class Portfolio:
             name=d["name"],
             strategy=Strategy(d["strategy"]) if d["strategy"] else None,
             parameters=ModelParameters(**d["parameters"]) if d["parameters"] else None,
+            views=tuple(view_from_dict(v) for v in d.get("views", [])),  # gravadas antes das views: sem a chave
             id=d["id"],
         )

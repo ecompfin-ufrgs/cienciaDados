@@ -51,7 +51,7 @@ v2026/black-litterman/
 │   │   ├── market.py       Market
 │   │   ├── parameters.py   ModelParameters
 │   │   ├── portfolio.py    Strategy, Portfolio
-│   │   ├── views.py        View, AbsoluteView, RelativeView
+│   │   ├── views.py        View, AbsoluteView, RelativeView, view_from_dict
 │   │   └── model.py        prior, posterior, optimize, pick_matrix, omega
 │   ├── data/               coleta de dados
 │   │   ├── yahoo.py        fetch_prices, fetch_benchmark, fetch_market_caps
@@ -136,8 +136,8 @@ View      ──refere-se pelo ticker──▶ Asset
 | `Asset` | Identificado pelo ticker | `ticker`, `asset_class`, `market`, `prices`, `returns`, `excess_returns`, `market_cap`, `issuer` | `price_at`, `market_cap_at`, `mean_excess_return` |
 | `Market` | Objeto | `code`, `location`, `currency`, `timezone`, `trading_hours`, `calendar`, `universe`, `risk_free`, `benchmark` | `find_asset`, `list_assets`, `market_portfolio` |
 | `Strategy` | Enum | `MARKET`, `BLACK_LITTERMAN`, `EQUAL_WEIGHT` | — |
-| `Portfolio` | Entidade, identificada pelo `id` | `id`, `name`, `weights`, `reference_date`, `strategy`, `parameters` | `validate`, `expected_return`, `volatility`, `compare`, `to_dict`, `from_dict` |
-| `View` | Classe abstrata | `expected_return` (decimal ao ano, acima do CDI) | `pick_row`, `validate` |
+| `Portfolio` | Entidade, identificada pelo `id` | `id`, `name`, `weights`, `reference_date`, `strategy`, `parameters`, `views` | `validate`, `expected_return`, `volatility`, `compare`, `to_dict`, `from_dict` |
+| `View` | Classe abstrata | `expected_return` (decimal ao ano, acima do CDI) | `pick_row`, `validate`, `to_dict` |
 | `AbsoluteView` | Subclasse de `View` | `asset` | — |
 | `RelativeView` | Subclasse de `View` | `long_asset`, `short_asset` | — |
 | `ModelParameters` | Objeto de valor | `tau = 0.05`, `delta = 2.5`, `max_weight = 0.50` | `validate` |
@@ -148,7 +148,7 @@ Escolhas de estrutura:
 - **Séries no `Asset`:** o `Asset` guarda preço, retorno simples, excesso de retorno e market cap, todos como séries mensais. Os retornos são calculados no `builders`. O market cap é uma série com datas, para receber depois o histórico da CVM. Por isso o `Market` não tem mais `market_caps`.
 - **`Market.universe`:** é um mapa ticker → `Asset`, para busca direta e sem repetição.
 - **`Market.calendar`:** é o calendário B3 da `bizdays`, usado diretamente (A-21).
-- **`Portfolio`:** é a única entidade. Duas carteiras com os mesmos pesos continuam sendo carteiras diferentes. `to_dict` e `from_dict` só convertem; quem grava em arquivo é o `services`, porque o `domain` não faz I/O.
+- **`Portfolio`:** é a única entidade. Duas carteiras com os mesmos pesos continuam sendo carteiras diferentes. `to_dict` e `from_dict` só convertem; quem grava em arquivo é o `services`, porque o `domain` não faz I/O. A carteira BL guarda as views com que foi montada (`views`), para se saber depois de onde vieram os pesos; a de mercado não tem views. As views precisam citar ativos da carteira. Carteiras gravadas antes desse campo abrem sem views.
 - **Ticker:** 4 caracteres, o primeiro uma letra, seguidos de 1 ou 2 dígitos (PETR4, TAEE11, B3SA3).
 
 ### 4.2 Funções do modelo
@@ -159,7 +159,7 @@ O Black-Litterman é um processo sem estado que usa os objetos (A-20).
 |---|---|---|
 | `prior(market_caps, sigma, params)` | Market caps por ticker, Σ e `ModelParameters` | Π |
 | `posterior(pi, views, sigma, params)` | Π, lista de `View`, Σ e `ModelParameters` | `μ_BL` |
-| `optimize(mu, sigma, params, reference_date, name)` | `μ_BL`, Σ e `ModelParameters` | `Portfolio` |
+| `optimize(mu, sigma, params, reference_date, name, views=())` | `μ_BL`, Σ, `ModelParameters` e as views usadas | `Portfolio`, com as views registradas |
 | `pick_matrix(views, assets)` | Views e ordem dos ativos | P e Q |
 | `omega(P, sigma, tau)` | P, Σ e τ | Ω, por He-Litterman |
 
@@ -185,7 +185,7 @@ params = ModelParameters(tau=0.05, delta=2.5, max_weight=0.50)
 pi = prior(snapshot["market_caps"], sigma, params)                # servidor
 # pi = prior(market.market_portfolio(data).weights, sigma, params)  # rotina local e backtest
 mu = posterior(pi, views, sigma, params)
-portfolio = optimize(mu, sigma, params, reference_date=date(2026, 11, 17), name="BL top 10")
+portfolio = optimize(mu, sigma, params, reference_date=date(2026, 11, 17), name="BL top 10", views=views)
 ```
 
 ## 5. Coleta e cálculos
@@ -254,7 +254,7 @@ Quando o usuário escolhe ativos, o `services` recorta Σ, e o `prior` renormali
 | `expected_returns(snapshot, tickers, views, params)` | Π (equilíbrio) e μ (posterior) dos ativos escolhidos, em % a.a. acima do CDI |
 | `build_portfolio(snapshot, tickers, views, params, name)` | Confere os ativos, recorta Σ e roda `prior → posterior → optimize` (T-14) |
 | `market_portfolio(snapshot, tickers)` | Carteira de mercado dos mesmos ativos, para comparar |
-| `save_portfolio(portfolio, directory)` | Grava o `Portfolio` em `dados/carteiras/<id>.json` |
+| `save_portfolio(portfolio, directory)` | Grava o `Portfolio` em `dados/carteiras/<id>.json`, com as views |
 | `load_portfolio(path)` | Lê uma carteira gravada |
 
 Comandos locais:
@@ -266,7 +266,7 @@ python -m bl carteira --tickers PETR4 VALE3 ITUB4 WEGE3 --view "WEGE3=10" --view
 
 - **Views:** `ATIVO=q` (absoluta) e `A>B=q` (relativa), com q em % ao ano acima do CDI (A-08).
 - **Opções da carteira:** `--max-weight` (em %, padrão 50), `--tau`, `--name`, `--snapshot` e `--dir`. O δ vem do snapshot, porque Π depende dele.
-- **Saída:** pesos da carteira e da de mercado, a diferença, Π e μ de cada ativo, e o retorno esperado (pelo μ) e a volatilidade das duas carteiras. Erros de uso aparecem como mensagem, sem traceback.
+- **Saída:** as views gravadas na carteira (escritas por `format_view`, o inverso de `parse_view`), pesos da carteira e da de mercado, a diferença, Π e μ de cada ativo, e o retorno esperado (pelo μ) e a volatilidade das duas carteiras. Erros de uso aparecem como mensagem, sem traceback.
 
 ### 5.5 Construção da carteira, módulo a módulo
 
@@ -303,7 +303,7 @@ A carteira é construída em duas fases. A primeira junta os dados de mercado no
         │       domain/model.posterior  P, Q (pick_matrix), Ω (omega)  ─►  μ_BL
         │
         ├─► build_portfolio
-        │       domain/model.optimize   máx w'μ − δ/2 w'Σw  ─►  Portfolio (BL)
+        │       domain/model.optimize   máx w'μ − δ/2 w'Σw  ─►  Portfolio (BL, com as views)
         │
         ├─► market_portfolio            w_mkt dos mesmos ativos ─►  Portfolio (mercado)
         │
@@ -325,9 +325,9 @@ A carteira é construída em duas fases. A primeira junta os dados de mercado no
 | 9 | `__main__.parse_view` | `"WEGE3=10"`, `"ITUB4>BBDC4=3"` | `AbsoluteView` e `RelativeView` |
 | 10 | `domain/model.prior` | Market caps e Σ recortada | Π = δΣw_mkt, com w_mkt renormalizado nos ativos escolhidos |
 | 11 | `domain/model.posterior` | Π, views, Σ e τ | μ_BL = Π + τΣP'(PτΣP' + Ω)⁻¹(Q − PΠ), com Ω = diag(PτΣP') |
-| 12 | `domain/model.optimize` | μ_BL, Σ, δ e peso máximo | `Portfolio` que maximiza w'μ − δ/2·w'Σw, com soma 1, w ≥ 0 e w ≤ peso máximo |
+| 12 | `domain/model.optimize` | μ_BL, Σ, δ e peso máximo | `Portfolio` que maximiza w'μ − δ/2·w'Σw, com soma 1, w ≥ 0 e w ≤ peso máximo; guarda as views |
 | 13 | `services/portfolio_builder.market_portfolio` | Market caps | `Portfolio` de mercado, para comparar |
-| 14 | `services/portfolio_builder.save_portfolio` | `Portfolio` | `dados/carteiras/<id>.json` |
+| 14 | `services/portfolio_builder.save_portfolio` | `Portfolio` | `dados/carteiras/<id>.json` (pesos, parâmetros e views) |
 
 Papel de cada camada no fluxo:
 
@@ -391,6 +391,7 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 | Market cap do último dia do mês dos dados | Retornos e market cap na mesma data | Equipe, 2026-12-13 |
 | CDI usa o último dado gravado se o BCB falhar | A API do BCB cai com frequência | Equipe, 2026-12-13 |
 | Carteira guardada como `Portfolio`, um JSON por id | Mantém a identidade da carteira | Equipe, 2026-12-13 |
+| A carteira guarda as views com que foi montada | Sem as views, a carteira gravada não pode ser explicada nem reproduzida | Equipe, 2026-12-13 |
 | `services` separado do `domain` | O `domain` não faz I/O; o `services` é chamado pelos comandos e pela API | §3 |
 
 ## 10. Rastreabilidade
