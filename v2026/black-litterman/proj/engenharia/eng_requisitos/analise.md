@@ -146,9 +146,9 @@ Cada item registra um problema encontrado, a decisão tomada e os requisitos afe
 
 - **Status:** Decidido.
 - **Problema:** a otimização pode usar Σ ou `Σ_BL = Σ + M`. Σ mede a variação dos retornos. M acrescenta a incerteza sobre os retornos esperados.
-- **Decisão:** usar Σ na primeira versão e maximizar `w'μ_BL - (δ/2) w'Σw`, com pesos somando 1, sem venda a descoberto e com limite de 20% por ativo.
-- **Justificativa:** sem restrições e sem views, os pesos voltam exatamente a `w_mkt`. Com `Σ_BL`, o resultado seria `w_mkt/(1 + τ)`. A escolha também mantém a primeira versão mais simples.
-- **Consequência:** o teste T-02 vale para o caso sem restrições. Com limite de 20%, os pesos podem diferir de `w_mkt`. `Σ_BL` pode entrar depois como comparação.
+- **Decisão:** usar Σ na primeira versão e maximizar `w'μ_BL - (δ/2) w'Σw`, com pesos somando 1, sem venda a descoberto e com limite de 50% por ativo (ajustável; era 20% até 2026-12-13).
+- **Justificativa:** sem restrições e sem views, os pesos voltam exatamente a `w_mkt`. Com `Σ_BL`, o resultado seria `w_mkt/(1 + τ)`. A escolha também mantém a primeira versão mais simples. O limite subiu para 50% porque 20% forçava carteiras quase iguais com poucos ativos.
+- **Consequência:** o teste T-02 vale para o caso sem restrições. Com limite de 50%, os pesos podem diferir de `w_mkt`. `Σ_BL` pode entrar depois como comparação.
 - **Requisitos afetados:** RF-MOD-14, RF-MOD-17, RF-MOD-18, FR-MOD-10 e T-02.
 
 ### A-08: Unidade das views
@@ -168,9 +168,10 @@ Cada item registra um problema encontrado, a decisão tomada e os requisitos afe
 ### A-10: Número de ativos
 
 - **Status:** Decidido.
-- **Problema:** com pesos somando 1 e limite de 20%, uma carteira precisa de pelo menos 5 ativos.
+- **Problema:** com pesos somando 1 e limite de 50%, uma carteira precisa de pelo menos 2 ativos (com o limite antigo de 20%, eram 5).
 - **Decisão:** a carteira do estudo tem 10 ativos.
 - **Decisão para o app:** abrir com os 10 ativos mais líquidos e permitir que o usuário edite a seleção dentro do catálogo, mantendo pelo menos 5 ativos.
+- **Justificativa do mínimo:** com o limite de 50%, o mínimo de 5 ativos deixou de ser exigência matemática e passou a ser uma escolha de diversificação (Equipe, 2026-12-13).
 - **Requisitos afetados:** RF-MOD-18, FR-MOD-10 e FR-UI-01.
 
 ### A-12: Confiança das views

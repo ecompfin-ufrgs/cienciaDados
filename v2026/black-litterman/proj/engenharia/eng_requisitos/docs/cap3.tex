@@ -55,7 +55,7 @@ FR-MOD-06 & Automatically build and validate the $P$ and $Q$ matrices from the v
 FR-MOD-07 & Build $\Omega = \mathrm{diag}(P\tau\Sigma P^{\top})$, with $\tau = 0.05$ by default. \\
 FR-MOD-08 & Compute the posterior $\mu_{BL} = \Pi + \tau\Sigma P^{\top}(P\tau\Sigma P^{\top} + \Omega)^{-1}(Q - P\Pi)$, solving linear systems without explicit matrix inversion. \\
 FR-MOD-09 & With no views, the posterior must equal the prior. \\
-FR-MOD-10 & Compute optimal weights by maximizing $w^{\top}\mu_{BL} - \frac{\delta}{2} w^{\top}\Sigma w$, with weights that sum to 1, no short selling and a maximum weight of 20\% per asset. \\
+FR-MOD-10 & Compute optimal weights by maximizing $w^{\top}\mu_{BL} - \frac{\delta}{2} w^{\top}\Sigma w$, with weights that sum to 1, no short selling and a maximum weight per asset (50\% by default, adjustable). \\
 FR-MOD-11 & Display the weights table prior $\times$ BL $\times$ difference. \\
 FR-MOD-12 & Compute the expected return, volatility and Sharpe ratio of the portfolio. \\
 FR-MOD-13 & Report infeasible optimization problems with a clear message. \\

@@ -368,4 +368,3 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 - Calendário B3 da `bizdays`: a versão instalada termina em 31/12/2025.
 - Market cap com duas classes da mesma empresa (ex.: PETR3 e PETR4): manter só a mais líquida ou dividir pela quantidade de ações de cada classe.
 - Uso da Bloomberg (A-16).
-- Documentos de requisitos (RF-MOD-18, A-07, A-10 e T-08) ainda com o peso máximo de 20%.

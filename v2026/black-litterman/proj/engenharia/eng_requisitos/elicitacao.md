@@ -91,7 +91,7 @@ Para o modelo BL funcionar, são necessárias algumas entradas.
 | ID | Requisito |
 |---|---|
 | RF-MOD-17 | Calcular os **pesos ótimos** maximizando $w^{\top}\mu_{BL} - \frac{\delta}{2}\,w^{\top}\Sigma\,w$. No caso irrestrito e sem views, os pesos devem voltar a `w_mkt`. |
-| RF-MOD-18 | Suportar **restrições**: soma dos pesos = 1; sem venda a descoberto (`w ≥ 0`); peso máximo por ativo (default 20%). |
+| RF-MOD-18 | Suportar **restrições**: soma dos pesos = 1; sem venda a descoberto (`w ≥ 0`); peso máximo por ativo (default 50%, ajustável). |
 | RF-MOD-19 | Apresentar a **decomposição do resultado**: tabela comparando `w_mkt` (prior) × `w_BL` (posterior) × **Δ peso**, permitindo ao usuário ver o efeito isolado de cada view. |
 | RF-MOD-20 | Reportar **métricas ex-ante** da carteira: retorno esperado, volatilidade, Sharpe esperado e contribuição de risco por ativo. |
 | RF-MOD-21 | Tratar o caso de **otimização inviável** (restrições conflitantes) com mensagem explicativa, não com exceção crua. |
