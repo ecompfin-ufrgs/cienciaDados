@@ -22,25 +22,28 @@ A arquitetura separa o que coleta dados do que atende o usuário:
           |                                                |
           v                                                v
  +-------------------+                              +-------------+
- | bl/core           |  retornos e Σ                | bl/services |  planejado
+ | bl/core           |  retornos e Σ                | bl/services |  carteira
  +-------------------+                              +-------------+
           |                                                |
           v                                                v
-   snapshot.json ---------------- envio --------->  +-------------+
-                                                    | bl/domain   |
-                                                    +-------------+
+ +-------------------+                              +-------------+
+ | bl/study          |  snapshot                    | bl/domain   |
+ +-------------------+                              +-------------+
+          |
+          v
+   snapshot.json ---------------- envio --------->  (lido pelo bl/services)
 ```
 
-O `bl/domain` é usado tanto pelo servidor quanto pelas rotinas locais.
+O `bl/domain` e o `bl/services` são usados tanto pelo servidor quanto pelos comandos locais (`python -m bl`).
 
 ## 2. Estrutura do repositório
 
-As pastas `data`, `core` e `domain` estão implementadas. As demais pastas estão planejadas.
+Estão implementados `data`, `core`, `domain`, `services`, o snapshot do `study` e os comandos locais do `__main__.py`. Com eles, uma carteira é montada localmente do início ao fim. As demais pastas estão planejadas.
 
 ```text
 v2026/black-litterman/
 ├── bl/
-│   ├── __main__.py         comandos locais
+│   ├── __main__.py         comandos locais: snapshot e carteira
 │   ├── core.py             simple_returns, excess_returns, covariance
 │   ├── domain/             objetos reais e funções do Black-Litterman
 │   │   ├── errors.py       DomainError e um erro por objeto
@@ -58,19 +61,24 @@ v2026/black-litterman/
 │   │   ├── errors.py       SourceError, DataUnavailableError
 │   │   ├── builders.py     caps_snapshot, build_asset, build_market
 │   │   └── pipeline.py     SOURCES, run_dataset, run_all
-│   ├── study/              planejado: seleção, market cap histórico e snapshot
+│   ├── study/              rotinas locais do estudo
+│   │   └── snapshot.py     build_snapshot, save_snapshot, make_snapshot
+│   │                       (planejado: seleção por liquidez e market cap histórico)
+│   ├── services/           casos de uso da carteira (local e servidor)
+│   │   └── portfolio_builder.py  load_snapshot, build_portfolio, market_portfolio,
+│   │                             save_portfolio, load_portfolio
 │   ├── backtest/           planejado: walk-forward e métricas
-│   ├── services/           planejado: casos de uso do servidor
 │   └── api/                planejado: rotas HTTP
 ├── frontend/               planejado
-├── dados/                  dados locais, fora do Git
-├── tests/                  notebooks de desenvolvimento e teste (data.ipynb, domain.ipynb)
+├── dados/                  dados locais, snapshot e carteiras, fora do Git
+├── tests/                  notebooks de desenvolvimento e teste
+│                           (data, domain, study, services)
 └── proj/                   documentos de engenharia e gestão
 ```
 
 A pasta `dados/` está no `.gitignore` (A-16).
 
-Toda função é escrita e testada primeiro num notebook de `tests/`, sem importar do `bl`. Depois de testada, ela vai para o módulo.
+Toda função é escrita e testada primeiro num notebook de `tests/`. A função em teste fica definida nas células; as dependências já prontas no `bl` são importadas. Depois de testada, ela vai para o módulo.
 
 ## 3. Camadas e dependências
 
@@ -79,8 +87,11 @@ Toda função é escrita e testada primeiro num notebook de `tests/`, sem import
 | `domain` | Local e servidor | Objetos reais e funções do Black-Litterman | `bizdays`, `pandas`, `numpy`, `scipy` |
 | `core` | Local | Cálculos estatísticos, sem rede ou arquivos | `pandas`, `numpy` |
 | `data` | Local | Coleta, gravação local e montagem dos objetos | `domain`, `core` |
-| `study`, `backtest` | Local | Planejado | `domain`, `core`, `data` |
-| `services`, `api` | Servidor | Planejado | `domain` |
+| `study` | Local | Geração do snapshot; seleção e market cap histórico planejados | `domain`, `core`, `data` |
+| `backtest` | Local | Planejado | `domain`, `core`, `data` |
+| `services` | Local e servidor | Casos de uso da carteira, a partir do snapshot | `domain` |
+| `api` | Servidor | Planejado | `domain`, `services` |
+| `__main__` | Local | Comandos `snapshot` e `carteira` | `data`, `study`, `services`, `domain` |
 | `frontend` | A definir | Interface | Somente a API, por HTTP |
 
 Regras principais:
@@ -98,7 +109,7 @@ Erros de valor inválido usam `ValueError`, do próprio Python. No domínio, cad
 |---|---|---|
 | `domain` (objetos) | Orientado a objetos | Reúne dados e regras dos objetos reais (A-19, A-20) |
 | `domain` (modelo) | Funções | O Black-Litterman não tem estado nem identidade (A-20) |
-| `core`, `data` | Modular | Transformações e coletas simples |
+| `core`, `data`, `study`, `services` | Modular | Transformações, coletas e casos de uso simples |
 
 ## 4. Modelo de domínio
 
@@ -120,14 +131,14 @@ View      ──refere-se pelo ticker──▶ Asset
 |---|---|---|---|
 | `AssetClass` | Enum | `STOCK`, `ETF`, `BOND`, `CURRENCY`, `CRYPTO` | — |
 | `PriceSeries` | Objeto de valor | `series: pd.Series`, `currency: str`, `adjusted: bool` | `price_at`, `slice` |
-| `Asset` | Identificado pelo ticker | `ticker`, `asset_class`, `market`, `prices`, `returns`, `excess_returns`, `market_cap`, `issuer` | `price_at` |
+| `Asset` | Identificado pelo ticker | `ticker`, `asset_class`, `market`, `prices`, `returns`, `excess_returns`, `market_cap`, `issuer` | `price_at`, `market_cap_at`, `mean_excess_return` |
 | `Market` | Objeto | `code`, `location`, `currency`, `timezone`, `trading_hours`, `calendar`, `universe`, `risk_free`, `benchmark` | `find_asset`, `list_assets`, `market_portfolio` |
 | `Strategy` | Enum | `MARKET`, `BLACK_LITTERMAN`, `EQUAL_WEIGHT` | — |
-| `Portfolio` | Entidade, identificada pelo `id` | `id`, `name`, `weights`, `reference_date`, `strategy`, `parameters` | `validate`, `expected_return`, `volatility`, `compare` |
+| `Portfolio` | Entidade, identificada pelo `id` | `id`, `name`, `weights`, `reference_date`, `strategy`, `parameters` | `validate`, `expected_return`, `volatility`, `compare`, `to_dict`, `from_dict` |
 | `View` | Classe abstrata | `expected_return` (decimal ao ano, acima do CDI) | `pick_row`, `validate` |
 | `AbsoluteView` | Subclasse de `View` | `asset` | — |
 | `RelativeView` | Subclasse de `View` | `long_asset`, `short_asset` | — |
-| `ModelParameters` | Objeto de valor | `tau = 0.05`, `delta = 2.5`, `max_weight = 0.20` | `validate` |
+| `ModelParameters` | Objeto de valor | `tau = 0.05`, `delta = 2.5`, `max_weight = 0.50` | `validate` |
 
 Escolhas de estrutura:
 
@@ -135,7 +146,8 @@ Escolhas de estrutura:
 - **Séries no `Asset`:** o `Asset` guarda preço, retorno simples, excesso de retorno e market cap, todos como séries mensais. Os retornos são calculados no `builders`. O market cap é uma série com datas, para receber depois o histórico da CVM. Por isso o `Market` não tem mais `market_caps`.
 - **`Market.universe`:** é um mapa ticker → `Asset`, para busca direta e sem repetição.
 - **`Market.calendar`:** é o calendário B3 da `bizdays`, usado diretamente (A-21).
-- **`Portfolio`:** é a única entidade. Duas carteiras com os mesmos pesos continuam sendo carteiras diferentes.
+- **`Portfolio`:** é a única entidade. Duas carteiras com os mesmos pesos continuam sendo carteiras diferentes. `to_dict` e `from_dict` só convertem; quem grava em arquivo é o `services`, porque o `domain` não faz I/O.
+- **Ticker:** 4 caracteres, o primeiro uma letra, seguidos de 1 ou 2 dígitos (PETR4, TAEE11, B3SA3).
 
 ### 4.2 Funções do modelo
 
@@ -143,7 +155,7 @@ O Black-Litterman é um processo sem estado que usa os objetos (A-20).
 
 | Função | Entrada | Saída |
 |---|---|---|
-| `prior(market, sigma, params)` | `Market`, Σ e `ModelParameters` | Π |
+| `prior(market_caps, sigma, params)` | Market caps por ticker, Σ e `ModelParameters` | Π |
 | `posterior(pi, views, sigma, params)` | Π, lista de `View`, Σ e `ModelParameters` | `μ_BL` |
 | `optimize(mu, sigma, params, reference_date, name)` | `μ_BL`, Σ e `ModelParameters` | `Portfolio` |
 | `pick_matrix(views, assets)` | Views e ordem dos ativos | P e Q |
@@ -155,17 +167,21 @@ Tipos usados nas funções (A-23):
 |---|---|---|
 | Σ | `pd.DataFrame` | n × n, índice e colunas = tickers |
 | Π, `μ_BL` | `pd.Series` | n valores, índice = tickers |
+| Market caps | `pd.Series` | índice = tickers; pode ter ativos a mais |
 | P | `np.ndarray` | k × n |
 | Q | `np.ndarray` | k |
 | Ω | `np.ndarray` | k × k, diagonal |
 
 As entradas e saídas têm rótulos. Dentro das funções, a conta é feita em `numpy`, na ordem de `sigma.index`.
 
+O `prior` recebe os market caps, não o `Market`, porque o servidor só tem o snapshot. Ele usa os ativos de Σ e renormaliza os market caps para somar 1 (A-06). Como só a proporção importa, servem também os pesos da carteira de mercado. O `Market` continua na rotina local e no backtest, onde dá os pesos de mercado de cada data.
+
 Uso esperado:
 
 ```python
-params = ModelParameters(tau=0.05, delta=2.5, max_weight=0.20)
-pi = prior(market, sigma, params)
+params = ModelParameters(tau=0.05, delta=2.5, max_weight=0.50)
+pi = prior(snapshot["market_caps"], sigma, params)                # servidor
+# pi = prior(market.market_portfolio(data).weights, sigma, params)  # rotina local e backtest
 mu = posterior(pi, views, sigma, params)
 portfolio = optimize(mu, sigma, params, reference_date=date(2026, 11, 17), name="BL top 10")
 ```
@@ -182,15 +198,17 @@ Os dados são **mensais**. Cada mês é rotulado no último dia do calendário, 
 |---|---|---|
 | `yahoo.fetch_prices(tickers, start, end)` | yfinance | `pd.DataFrame`: meses × tickers, fechamento ajustado |
 | `yahoo.fetch_benchmark(start, end)` | yfinance | `pd.Series`: Ibovespa por mês |
-| `yahoo.fetch_market_caps(tickers)` | yfinance | `pd.Series`: market cap atual por ticker |
+| `yahoo.fetch_market_caps(tickers, as_of)` | yfinance | `pd.Series`: market cap por ticker no último dia do último mês completo até `as_of` |
 | `bcb.fetch_cdi(start, end)` | BCB, SGS 4391 | `pd.Series`: CDI em decimal ao mês |
 
 - **`Provenance`:** guarda `source`, `collected_at` (em UTC), `period_start` e `period_end`.
 - **`storage`:** grava cada dado em `dados/<nome>.parquet`, com a origem ao lado em `.json`.
-- **`pipeline`:** busca o dado, valida e grava. O dicionário `SOURCES` lista as fontes de cada conjunto, em ordem. Se uma fonte falha, o pipeline tenta a próxima. Hoje cada conjunto tem uma fonte só.
-- **`builders`:** monta os `Asset` e o `Market`, cortando todas as séries na data de referência. O `caps_snapshot` põe o market cap atual do Yahoo no formato datas × tickers.
+- **`pipeline`:** busca o dado, valida e grava. O dicionário `SOURCES` lista as fontes de cada conjunto, em ordem. Se uma fonte falha, o pipeline tenta a próxima. Hoje cada conjunto tem uma fonte só. Se todas as fontes do CDI falharem, o pipeline usa o último CDI gravado e avisa no log (`USE_LAST_SAVED`), porque a API do BCB cai com frequência. Os outros conjuntos continuam dando erro.
+- **`builders`:** monta os `Asset` e o `Market`, cortando todas as séries na data de referência. O `caps_snapshot` põe o market cap do Yahoo no formato datas × tickers, datado do fim do mês.
 
-O Yahoo dá o market cap da empresa inteira em cada classe de ação (PETR3 e PETR4 iguais). Duas classes da mesma empresa na carteira contariam a empresa em dobro.
+**Market cap do fim do mês:** é a quantidade de ações (`fast_info["shares"]`) vezes o fechamento do último pregão do mês, sem ajuste por proventos. É a mesma conta do `marketCap` do Yahoo, com o preço do fim do mês no lugar do último preço. O fechamento e a quantidade de ações ficam na mesma base de desdobramentos (FR-BKT-06). A quantidade de ações é a atual; para datas antigas, o histórico virá da CVM.
+
+O Yahoo usa a quantidade de ações da empresa inteira em cada classe (PETR3 e PETR4). Duas classes da mesma empresa na carteira contariam a empresa em dobro.
 
 COTAHIST, CVM e brapi ficam para as próximas fases.
 
@@ -206,27 +224,54 @@ Fluxo: `pipeline` → `build_market` (`simple_returns`, `excess_returns`) → `c
 
 ### 5.3 Snapshot
 
-O snapshot é o único insumo de mercado do servidor (A-14). Ele é gerado pela rotina local.
+O snapshot é o único insumo de mercado do servidor (A-14). Ele é gerado pela rotina local (`study/snapshot.py`) e gravado em `dados/snapshot.json`.
 
 | Campo | Conteúdo |
 |---|---|
-| `generated_at` | Quando a rotina rodou |
+| `generated_at` | Quando a rotina rodou (UTC) |
 | `data_as_of` | Último mês completo nos dados |
 | `tickers` | Ativos, na ordem das matrizes |
-| `sigma` | Σ anualizada, com dados mensais de jan/2012 a jul/2026 (175 meses) |
-| `market_caps` | Market cap de cada ativo |
+| `sigma` | Σ anualizada, com dados mensais de jan/2012 até o último mês completo |
+| `market_caps` | Market cap de cada ativo no último dia do mês de `data_as_of` |
 | `delta` | δ usado |
 | `provenance` | Fonte e data de coleta de cada dado |
 
-Quando o usuário escolhe ativos, o servidor recorta Σ e renormaliza os market caps para formar `w_mkt`.
+| Função | Onde | O que faz |
+|---|---|---|
+| `make_snapshot(tickers, start, end, delta)` | `study` | `run_dataset` → `excess_returns` → `covariance` → `build_snapshot`. Para se o market cap e os retornos não terminarem no mesmo mês |
+| `build_snapshot(...)` | `study` | Monta o dicionário e confere Σ, market caps e δ |
+| `save_snapshot(snapshot, path)` | `study` | Grava num arquivo temporário e só depois troca pelo definitivo: se falhar, o snapshot anterior continua valendo (FR-COL-08) |
+| `load_snapshot(path)` | `services` | Lê o snapshot; a origem volta como dicionário, porque o servidor não importa `data` |
+
+Quando o usuário escolhe ativos, o `services` recorta Σ, e o `prior` renormaliza os market caps desses ativos para formar `w_mkt`.
+
+### 5.4 Carteira
+
+| Função | O que faz |
+|---|---|
+| `build_portfolio(snapshot, tickers, views, params, name)` | Confere os ativos, recorta Σ e roda `prior → posterior → optimize` (T-14) |
+| `market_portfolio(snapshot, tickers)` | Carteira de mercado dos mesmos ativos, para comparar |
+| `save_portfolio(portfolio, directory)` | Grava o `Portfolio` em `dados/carteiras/<id>.json` |
+| `load_portfolio(path)` | Lê uma carteira gravada |
+
+Comandos locais:
+
+```text
+python -m bl snapshot --tickers PETR4 VALE3 ITUB4 BBDC4 WEGE3 ABEV3 B3SA3 BBAS3
+python -m bl carteira --tickers PETR4 VALE3 ITUB4 WEGE3 --view "WEGE3=10" --view "ITUB4>BBDC4=3"
+```
+
+- **Views:** `ATIVO=q` (absoluta) e `A>B=q` (relativa), com q em % ao ano acima do CDI (A-08).
+- **Opções da carteira:** `--max-weight` (em %, padrão 50), `--tau`, `--name`, `--snapshot` e `--dir`. O δ vem do snapshot, porque Π depende dele.
+- **Saída:** pesos da carteira e da de mercado, a diferença e a volatilidade das duas. Erros de uso aparecem como mensagem, sem traceback.
 
 ## 6. Planejado
 
 As partes abaixo seguem as decisões da análise, mas ainda não têm assinaturas:
 
-- **`study`:** seleção por liquidez com o COTAHIST, market cap histórico com a CVM, de-para de tickers e geração do snapshot.
+- **`study`:** seleção por liquidez com o COTAHIST, market cap histórico com a CVM e de-para de tickers.
 - **`backtest`:** walk-forward sem views, custos de transação, benchmarks e métricas (A-03, A-13, A-17).
-- **`services` e `api`:** recorte do snapshot, chamada de `prior → posterior → optimize` e rotas HTTP (A-11).
+- **`api`:** rotas HTTP sobre o `services` (A-11) e envio do snapshot ao PythonAnywhere.
 - **`frontend`:** interface sobre a API.
 - **Acompanhamento:** marcação a mercado de uma carteira pronta, com a brapi (A-18).
 - **Tratamento de dados:** regra de dados faltantes (FR-TRA-02). O alinhamento já é feito pelo fim do mês, e um preço faltando vira retorno vazio, sem preenchimento.
@@ -237,6 +282,7 @@ As partes abaixo seguem as decisões da análise, mas ainda não têm assinatura
 |---|---|---|
 | Código e documentos | Sim | Sim |
 | Snapshot | Não | Sim |
+| Carteiras gravadas (`dados/carteiras/`) | Não | A definir |
 | Séries de preços do Yahoo | Não | Não |
 | COTAHIST e dados da Bloomberg | Não | Não |
 | Quantidade de ações da CVM | Pode entrar, com atribuição | Não |
@@ -268,6 +314,13 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 | Dados mensais | Frequência mais usada no Black-Litterman | Equipe, 2026-12-13 |
 | `Asset` guarda as séries | Preço, retornos e market cap ficam junto do ativo | Equipe, 2026-12-13 |
 | Σ na otimização | Preserva o teste sem views | A-07 |
+| `prior` recebe market caps, não o `Market` | O servidor só tem o snapshot | Equipe, 2026-12-13 |
+| Peso máximo padrão de 50% (antes 20%), ainda ajustável | 20% forçava carteiras quase iguais com poucos ativos | Equipe, 2026-12-13; muda RF-MOD-18, A-07 e A-10 |
+| Σ de jan/2012 até o último mês completo | Usa os dados mais recentes | Equipe, 2026-12-13 |
+| Market cap do último dia do mês dos dados | Retornos e market cap na mesma data | Equipe, 2026-12-13 |
+| CDI usa o último dado gravado se o BCB falhar | A API do BCB cai com frequência | Equipe, 2026-12-13 |
+| Carteira guardada como `Portfolio`, um JSON por id | Mantém a identidade da carteira | Equipe, 2026-12-13 |
+| `services` separado do `domain` | O `domain` não faz I/O; o `services` é chamado pelos comandos e pela API | §3 |
 
 ## 10. Rastreabilidade
 
@@ -276,7 +329,9 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 | FR-COL-01, FR-COL-02 | `data/yahoo.py` (`fetch_prices`) |
 | FR-COL-03 | `data/bcb.py` |
 | FR-COL-04 | `data/yahoo.py` (`fetch_market_caps`) |
-| FR-COL-05 a 08 | Planejado: `study` |
+| FR-COL-05, FR-COL-06 | Planejado: `study` |
+| FR-COL-07 | `study/snapshot.py` (`make_snapshot`), comando `python -m bl snapshot` |
+| FR-COL-08 | `save_snapshot` (troca só no fim) e `pipeline` (último CDI gravado) |
 | FR-TRA-01 | `yahoo`, `bcb` (rótulo no fim do mês) |
 | FR-TRA-02 | Planejado |
 | FR-TRA-03 | `core.simple_returns`, `builders.build_asset` |
@@ -293,14 +348,15 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 | FR-MOD-11 | `Portfolio.compare` |
 | FR-MOD-12 | `Portfolio.expected_return`, `Portfolio.volatility` |
 | Origem dos dados (NFR) | `data/provenance.py`, `data/storage.py`, `data/pipeline.py` |
-| FR-SEL, FR-BKT, FR-API, FR-UI | Planejado |
+| FR-API-02 (T-14) | `services/portfolio_builder.py` (`build_portfolio`); as rotas estão planejadas |
+| FR-SEL, FR-BKT, FR-UI, demais FR-API | Planejado |
 
 ## 11. Ordem de implementação
 
 1. **Domínio:** implementar os objetos e as funções do modelo e testar com dados fictícios (T-01 a T-09). Concluída, exceto o T-01, que depende dos números de um exemplo publicado.
 2. **Coleta e cálculos:** implementar `data` e `core` e testar sem rede (T-11, T-12). Concluída.
-3. **Snapshot:** gerar o snapshot na máquina local.
-4. **Backend:** implementar `services` e `api` e publicar no PythonAnywhere.
+3. **Snapshot:** gerar o snapshot na máquina local. Concluída, com os comandos `python -m bl snapshot` e `python -m bl carteira`.
+4. **Backend:** implementar `services` e `api` e publicar no PythonAnywhere. O `services` está feito; faltam a `api` e a publicação.
 5. **Estudo e backtest:** COTAHIST, CVM e motor do backtest.
 6. **Frontend.**
 
@@ -311,3 +367,4 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 - Calendário B3 da `bizdays`: a versão instalada termina em 31/12/2025.
 - Market cap com duas classes da mesma empresa (ex.: PETR3 e PETR4): manter só a mais líquida ou dividir pela quantidade de ações de cada classe.
 - Uso da Bloomberg (A-16).
+- Documentos de requisitos (RF-MOD-18, A-07, A-10 e T-08) ainda com o peso máximo de 20%.
