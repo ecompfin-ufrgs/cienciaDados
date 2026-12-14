@@ -1,6 +1,7 @@
 """API em Flask: o frontend pede por HTTP e recebe JSON (A-11).
 
 Rotas:
+    GET  /               página do frontend (frontend/index.html), que usa as rotas abaixo
     GET  /api/health     o servidor está no ar
     GET  /api/assets     catálogo: ativos do snapshot, data dos dados e origem (FR-API-01)
     POST /api/portfolio  carteira BL dos ativos, views e parâmetros recebidos (FR-API-02)
@@ -17,7 +18,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from bl.domain.errors import InfeasibleOptimizationError, InvalidParametersError, InvalidViewError
@@ -30,6 +31,8 @@ from bl.services.portfolio_builder import (
     load_snapshot,
     market_portfolio,
 )
+
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"  # black-litterman/frontend
 
 
 class ApiError(Exception):
@@ -132,10 +135,11 @@ def register_error_handlers(app: Flask) -> None:
         return error_response("INTERNAL_ERROR", "erro interno no servidor; tente mais tarde", 500)
 
 
-def create_app(snapshot_path: Path = SNAPSHOT_PATH) -> Flask:
-    """Cria o app Flask com as rotas da API e o tratamento de erros.
+def create_app(snapshot_path: Path = SNAPSHOT_PATH, frontend_dir: Path = FRONTEND_DIR) -> Flask:
+    """Cria o app Flask com a página, as rotas da API e o tratamento de erros.
 
     snapshot_path: snapshot lido pelas rotas (nos testes, um snapshot fictício).
+    frontend_dir: pasta do index.html; a página só conversa com a API por HTTP (A-11).
     O snapshot é lido a cada requisição: um snapshot novo vale sem reiniciar o servidor.
     """
     app = Flask(__name__)
@@ -150,6 +154,11 @@ def create_app(snapshot_path: Path = SNAPSHOT_PATH) -> Flask:
             return load_snapshot(app.config["SNAPSHOT_PATH"])
         except FileNotFoundError:
             raise ApiError("SNAPSHOT_UNAVAILABLE", "snapshot indisponível; tente mais tarde", 503) from None
+
+    @app.get("/")
+    def page():
+        """Página do frontend; sem o arquivo, 404 NOT_FOUND."""
+        return send_from_directory(frontend_dir, "index.html")
 
     @app.get("/api/health")
     def health():

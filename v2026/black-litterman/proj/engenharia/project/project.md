@@ -69,11 +69,12 @@ v2026/black-litterman/
 │   │                             save_portfolio, load_portfolio
 │   ├── backtest/           planejado: walk-forward e métricas
 │   └── api/                rotas HTTP (Flask)
-│       └── app.py          create_app: /api/health, /api/assets, /api/portfolio
-├── frontend/               planejado
+│       └── app.py          create_app: /, /api/health, /api/assets, /api/portfolio
+├── frontend/
+│   └── index.html          página (HTML, CSS e JavaScript) servida pelo Flask em GET /
 ├── dados/                  dados locais, snapshot e carteiras, fora do Git
-├── tests/                  notebooks de desenvolvimento (data, domain, study, services)
-│                           e testes pytest (test_core, test_domain, test_data, test_services)
+├── tests/                  notebooks de desenvolvimento (data, domain, study, services, api, frontend)
+│                           e testes pytest (test_core, test_domain, test_data, test_services, test_api)
 └── proj/                   documentos de engenharia e gestão
 ```
 
@@ -95,7 +96,7 @@ Os testes `pytest` rodam da pasta `black-litterman` com `python -m pytest tests`
 | `services` | Local e servidor | Casos de uso da carteira, a partir do snapshot | `domain` |
 | `api` | Servidor | Rotas HTTP em Flask sobre o `services` | `domain`, `services` |
 | `__main__` | Local | Comandos `snapshot` e `carteira` | `data`, `study`, `services`, `domain` |
-| `frontend` | A definir | Interface | Somente a API, por HTTP |
+| `frontend` | Navegador (o arquivo é entregue pelo Flask) | Interface: ativos, views, carteira | Somente a API, por HTTP |
 
 Regras principais:
 
@@ -344,6 +345,7 @@ Ela só traduz JSON em objetos do domínio, chama o `services` e devolve o resul
 
 | Rota | O que faz |
 |---|---|
+| `GET /` | Entrega a página do frontend (`frontend/index.html`) |
 | `GET /api/health` | Confere se o servidor está no ar |
 | `GET /api/assets` | Catálogo: ativos do snapshot, data dos dados e origem de cada dado (FR-API-01) |
 | `POST /api/portfolio` | Carteira BL dos ativos, views e parâmetros recebidos, com a de mercado para comparar (FR-API-02) |
@@ -377,7 +379,24 @@ Erros (FR-API-04): sempre `{"error": {"code", "message"}}`, com mensagem em port
 - **O snapshot é lido a cada requisição:** um snapshot novo vale sem reiniciar o servidor.
 - **Tratadores de erro (`@app.errorhandler`):** as rotas não têm `try/except`. Os erros do domínio
   (`DomainError`, que é `ValueError`) viram 400, com o código escolhido pelo tipo do erro.
-- **Rodar localmente:** `flask --app bl.api.app run` e abrir `http://127.0.0.1:5000/api/assets`.
+- **Rodar localmente:** `flask --app bl.api.app run` e abrir `http://127.0.0.1:5000/` (a página)
+  ou `http://127.0.0.1:5000/api/assets` (o JSON).
+
+### 5.7 Frontend
+
+A página (`frontend/index.html`) é um arquivo só, com HTML, CSS e JavaScript, sem biblioteca.
+O Flask apenas entrega o arquivo em `GET /`; a página roda no navegador e conversa com a API por `fetch`,
+como faria um frontend hospedado em outro lugar (A-11). Ela não importa nada do `bl`.
+
+1. **Ativos:** caixas de seleção a partir de `GET /api/assets`, todas marcadas no início; exige pelo menos 5 (A-10).
+   Mostra a data dos dados e a origem de cada um.
+2. **Views:** formulário de view absoluta ou relativa entre os ativos marcados; lista com botão de remover.
+3. **Carteira:** nome, peso máximo e τ; `POST /api/portfolio` e tabela com pesos BL e de mercado, Π e μ,
+   e as métricas. Uma mudança depois do cálculo marca o resultado como desatualizado.
+
+Os erros da API aparecem com a mensagem dela; o servidor fora do ar aparece como falha de conexão.
+A página confere antes de enviar só o que evita um pedido inútil (menos de 5 ativos, peso ou τ fora da faixa);
+as regras do modelo continuam na API.
 
 ## 6. Planejado
 
@@ -386,7 +405,7 @@ As partes abaixo seguem as decisões da análise, mas ainda não têm assinatura
 - **`study`:** seleção por liquidez com o COTAHIST, market cap histórico com a CVM e de-para de tickers.
 - **`backtest`:** walk-forward sem views, custos de transação, benchmarks e métricas (A-03, A-13, A-17).
 - **Publicação:** a API no PythonAnywhere e o envio do snapshot ao servidor.
-- **`frontend`:** interface sobre a API.
+- **`frontend`:** resultados do backtest do estudo na página (FR-UI-03) e acompanhamento (FR-UI-04).
 - **Acompanhamento:** marcação a mercado de uma carteira pronta, com a brapi (A-18).
 - **Tratamento de dados:** regra de dados faltantes (FR-TRA-02). O alinhamento já é feito pelo fim do mês, e um preço faltando vira retorno vazio, sem preenchimento.
 
@@ -438,6 +457,7 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 | A carteira guarda as views com que foi montada | Sem as views, a carteira gravada não pode ser explicada nem reproduzida | Equipe, 2026-12-13 |
 | `services` separado do `domain` | O `domain` não faz I/O; o `services` é chamado pelos comandos e pela API | §3 |
 | API em Flask | Opção inicial do RNF-01; roda como app WSGI no PythonAnywhere | Equipe, 2026-12-13 |
+| Frontend em HTML e JavaScript, servido pelo Flask | Roda no PythonAnywhere sem plano pago (o Streamlit não roda, A-11) e continua separado: só fala com a API | Equipe, 2026-12-13; muda a opção inicial do A-11 |
 | A API lê o snapshot a cada requisição | O arquivo é pequeno, e um snapshot novo vale sem reiniciar | Equipe, 2026-12-13 |
 
 ## 10. Rastreabilidade
@@ -470,7 +490,9 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 | FR-API-02 (T-14, T-16, T-17) | `api/app.py` (`POST /api/portfolio`) sobre `services/portfolio_builder.py` |
 | FR-API-04 | `api/app.py` (`register_error_handlers`, `parse_portfolio_request`) |
 | FR-COL-08 (T-15) | `api/app.py`: sem snapshot, 503 `SNAPSHOT_UNAVAILABLE` |
-| FR-SEL, FR-BKT, FR-UI, FR-API-03 | Planejado |
+| FR-UI-01, FR-UI-02 | `frontend/index.html` (ativos e views); a seleção inicial dos 10 mais líquidos depende do `study` |
+| FR-UI-03 | `frontend/index.html` (pesos e métricas); resultados do backtest planejados |
+| FR-SEL, FR-BKT, FR-UI-04, FR-API-03 | Planejado |
 
 ## 11. Ordem de implementação
 
@@ -479,11 +501,10 @@ O servidor precisará só de `pandas`, `numpy`, `scipy` e `bizdays`.
 3. **Snapshot:** gerar o snapshot na máquina local. Concluída, com os comandos `python -m bl snapshot` e `python -m bl carteira`.
 4. **Backend:** implementar `services` e `api` e publicar no PythonAnywhere. O `services` e a `api` estão feitos e testados (T-14 a T-17); falta a publicação.
 5. **Estudo e backtest:** COTAHIST, CVM e motor do backtest.
-6. **Frontend.**
+6. **Frontend:** página servida pelo Flask, com ativos, views e carteira. Faltam os resultados do backtest.
 
 ## 12. Pontos em aberto
 
-- Hospedagem do frontend.
 - Calendário B3 da `bizdays`: a versão instalada termina em 31/12/2025.
 - Market cap com duas classes da mesma empresa (ex.: PETR3 e PETR4): manter só a mais líquida ou dividir pela quantidade de ações de cada classe.
 - Uso da Bloomberg (A-16).

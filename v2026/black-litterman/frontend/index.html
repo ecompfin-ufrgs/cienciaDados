@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Carteira Black-Litterman</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+    .aviso { background: #fff4e0; border-left: 4px solid #e0a000; padding: 0.6rem 1rem; font-size: 0.9rem; }
+    .ok { color: #1a7f37; }
+    .erro { color: #c62828; }
+    .nota { color: #666; font-size: 0.9rem; }
+    #assets { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0.6rem 0; }
+    #assets label { min-width: 6rem; }
+    #view-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+    #view-q { width: 5rem; }
+    #views li { margin: 0.3rem 0; }
+    #views button { margin-left: 0.6rem; font-size: 0.8rem; }
+    #calculate { font-size: 1rem; padding: 0.4rem 1.2rem; }
+    table { border-collapse: collapse; margin: 0.8rem 0; }
+    th, td { padding: 0.3rem 0.8rem; border-bottom: 1px solid #ddd; text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    .pos { color: #1a7f37; }
+    .neg { color: #c62828; }
+    #params { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-bottom: 0.8rem; }
+    #params input[type=number] { width: 5rem; }
+    .bar-cell { display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; }
+    .bar { display: inline-block; height: 0.7rem; background: #3b6fb6; border-radius: 2px; }
+    .bar.mkt { background: #9aa5b1; }
+    .stale { opacity: 0.45; }
+  </style>
+</head>
+<body>
+  <h1>Carteira Black-Litterman</h1>
+
+  <!-- RNF-15: aviso de ferramenta acadêmica -->
+  <p class="aviso">
+    Ferramenta acadêmica (UFRGS). Não é recomendação de investimento.
+  </p>
+
+  <!-- Passo 2: catálogo de ativos (FR-UI-01) -->
+  <h2>1. Ativos</h2>
+  <p id="data-info">Carregando os ativos...</p>
+  <div id="assets"></div>
+  <p id="count" class="nota"></p>
+  <details>
+    <summary class="nota">Origem dos dados</summary>
+    <ul id="provenance" class="nota"></ul>
+  </details>
+
+  <!-- Passo 3: views (FR-UI-02), em % ao ano acima do CDI (A-08) -->
+  <h2>2. Views</h2>
+  <p class="nota">
+    Sua opinião sobre o retorno dos ativos, em % ao ano acima do CDI. Opcional: sem views,
+    a carteira fica próxima da carteira de mercado.
+  </p>
+  <div id="view-form">
+    <select id="view-type">
+      <option value="absolute">Absoluta</option>
+      <option value="relative">Relativa</option>
+    </select>
+    <select id="view-asset"></select>
+    <span id="view-verb">renderá</span>
+    <span id="relative-part" hidden>
+      <select id="view-short"></select> em
+    </span>
+    <input id="view-q" type="number" step="0.5" value="5">
+    <span id="view-unit">% a.a. acima do CDI</span>
+    <button id="add-view" type="button">Adicionar view</button>
+  </div>
+  <p id="view-error" class="erro"></p>
+  <ul id="views"></ul>
+  <p id="no-views" class="nota">Nenhuma view.</p>
+
+  <!-- Passo 4: carteira (FR-UI-03) -->
+  <h2>3. Carteira</h2>
+  <div id="params">
+    <label>Nome <input id="name" type="text" placeholder="BL - mês/ano"></label>
+    <label>Peso máximo por ativo <input id="max-weight" type="number" min="1" max="100" step="5" value="50"> %</label>
+    <label>τ (incerteza do equilíbrio) <input id="tau" type="number" min="0.001" step="0.005" value="0.05"></label>
+  </div>
+  <button id="calculate" type="button">Calcular carteira</button>
+  <p id="calc-error" class="erro"></p>
+  <p id="stale-note" class="erro" hidden>
+    Ativos, views ou parâmetros mudaram depois do cálculo: clique em "Calcular carteira" de novo.
+  </p>
+  <div id="result" hidden>
+    <p id="result-info"></p>
+    <ul id="result-views" class="nota"></ul>
+    <table>
+      <thead>
+        <tr><th>Ativo</th><th>Black-Litterman</th><th>Mercado</th><th>Diferença</th><th>Π</th><th>μ</th></tr>
+      </thead>
+      <tbody id="weights"></tbody>
+    </table>
+    <p class="nota">Π: retorno de equilíbrio; μ: retorno com as views. Ambos em % a.a. acima do CDI.</p>
+    <table>
+      <thead><tr><th></th><th>Black-Litterman</th><th>Mercado</th></tr></thead>
+      <tbody id="metrics"></tbody>
+    </table>
+  </div>
+
+  <hr>
+  <p class="nota">Servidor: <span id="status">verificando...</span></p>
+
+  <script>
+    const MIN_ASSETS = 5;  // FR-UI-01: a carteira precisa de pelo menos 5 ativos
+    const SOURCE_NAMES = { prices: "Preços", cdi: "CDI", market_caps: "Market cap" };
+
+    // ---------- utilitários ----------
+
+    // "2026-11-30" -> "30/11/2026"
+    function formatDate(iso) {
+      const [year, month, day] = iso.slice(0, 10).split("-");
+      return `${day}/${month}/${year}`;
+    }
+
+    // ---------- passo 1: a API está no ar? ----------
+
+    async function checkHealth() {
+      const status = document.getElementById("status");
+      try {
+        const resp = await fetch("/api/health");
+        const body = await resp.json();
+        status.textContent = body.status === "ok" ? "no ar" : "resposta inesperada";
+        status.className = body.status === "ok" ? "ok" : "erro";
+      } catch (e) {
+        status.textContent = "fora do ar";
+        status.className = "erro";
+      }
+    }
+
+    // ---------- passo 2: catálogo de ativos ----------
+
+    // Busca /api/assets e monta uma caixa de seleção para cada ativo.
+    async function loadAssets() {
+      const info = document.getElementById("data-info");
+      let body;
+      try {
+        const resp = await fetch("/api/assets");
+        body = await resp.json();
+        if (!resp.ok) {                        // 503 sem snapshot: a API manda {"error": {...}}
+          info.textContent = `Erro: ${body.error.message}`;
+          info.className = "erro";
+          return;
+        }
+      } catch (e) {
+        info.textContent = "Erro: não foi possível falar com o servidor.";
+        info.className = "erro";
+        return;
+      }
+
+      info.textContent = `Dados até ${formatDate(body.data_as_of)}. Escolha pelo menos ${MIN_ASSETS} ativos.`;
+
+      // uma caixa de seleção por ticker, todas marcadas no início (FR-UI-01)
+      const assets = document.getElementById("assets");
+      for (const ticker of body.tickers) {
+        const label = document.createElement("label");     // <label>
+        const box = document.createElement("input");       // <input type="checkbox" value="PETR4" checked>
+        box.type = "checkbox";
+        box.value = ticker;
+        box.checked = true;
+        box.addEventListener("change", updateCount);       // ao marcar/desmarcar, atualiza a contagem
+        label.append(box, " ", ticker);                    // <label><input ...> PETR4</label>
+        assets.append(label);                              // põe na página
+      }
+      updateCount();
+
+      // origem de cada dado (RNF-11: transparência)
+      const list = document.getElementById("provenance");
+      for (const [name, p] of Object.entries(body.provenance)) {
+        const item = document.createElement("li");
+        const collected = new Date(p.collected_at).toLocaleString("pt-BR");
+        item.textContent = `${SOURCE_NAMES[name] ?? name}: ${p.source}, coletado em ${collected}`;
+        list.append(item);
+      }
+    }
+
+    // Tickers marcados, na ordem da lista.
+    function selectedTickers() {
+      const checked = document.querySelectorAll("#assets input:checked");
+      return Array.from(checked, box => box.value);
+    }
+
+    // Mostra quantos ativos estão marcados e avisa se forem menos que o mínimo.
+    function updateCount() {
+      const n = selectedTickers().length;
+      const count = document.getElementById("count");
+      count.textContent = `${n} ativos selecionados` + (n < MIN_ASSETS ? ` (mínimo ${MIN_ASSETS})` : "");
+      count.className = n < MIN_ASSETS ? "erro" : "nota";
+      fillViewAssets();  // as views só podem usar ativos selecionados
+      markStale();
+    }
+
+    // ---------- passo 3: views ----------
+
+    // O estado das views: uma lista no formato que a API espera (View.to_dict), por exemplo
+    // {type: "absolute", asset: "WEGE3", expected_return: 0.10}. A tela é sempre redesenhada a partir dela.
+    let views = [];
+
+    // Preenche as listas de ativos do formulário com os ativos selecionados, mantendo a escolha atual.
+    function fillViewAssets() {
+      for (const id of ["view-asset", "view-short"]) {
+        const select = document.getElementById(id);
+        const current = select.value;
+        select.replaceChildren();                       // apaga as opções antigas
+        for (const ticker of selectedTickers()) {
+          select.append(new Option(ticker, ticker));    // <option value="PETR4">PETR4</option>
+        }
+        if (selectedTickers().includes(current)) select.value = current;
+        else if (id === "view-short" && select.options.length > 1) select.selectedIndex = 1;  // começa num ativo diferente
+      }
+    }
+
+    // Absoluta: "WEGE3 renderá 10% ..."; relativa: "ITUB4 superará BBDC4 em 3% ...".
+    function onTypeChange() {
+      const relative = document.getElementById("view-type").value === "relative";
+      document.getElementById("relative-part").hidden = !relative;
+      document.getElementById("view-verb").textContent = relative ? "superará" : "renderá";
+      document.getElementById("view-unit").textContent = relative ? "% a.a." : "% a.a. acima do CDI";
+    }
+
+    // Texto de uma view para a lista: "WEGE3 renderá 10% a.a. acima do CDI".
+    function describeView(v) {
+      const q = `${(v.expected_return * 100).toLocaleString("pt-BR")}% a.a.`;
+      return v.type === "absolute"
+        ? `${v.asset} renderá ${q} acima do CDI`
+        : `${v.long_asset} superará ${v.short_asset} em ${q}`;
+    }
+
+    // Lê o formulário, confere e acrescenta a view à lista.
+    function addView() {
+      const error = document.getElementById("view-error");
+      error.textContent = "";
+      const type = document.getElementById("view-type").value;
+      const asset = document.getElementById("view-asset").value;
+      const short = document.getElementById("view-short").value;
+      const q = document.getElementById("view-q").valueAsNumber;  // NaN se o campo estiver vazio
+
+      if (!asset) { error.textContent = "Selecione pelo menos um ativo na seção 1."; return; }
+      if (Number.isNaN(q)) { error.textContent = "Informe o retorno em % a.a."; return; }
+      if (type === "relative" && asset === short) {
+        error.textContent = "Na view relativa, escolha dois ativos diferentes."; return;
+      }
+
+      const view = type === "absolute"
+        ? { type: "absolute", asset: asset, expected_return: q / 100 }
+        : { type: "relative", long_asset: asset, short_asset: short, expected_return: q / 100 };
+
+      // a mesma opinião duas vezes (mesmo tipo e mesmos ativos) deixa o modelo sem solução (T-07)
+      const sameAssets = v => v.type === view.type && v.asset === view.asset
+        && v.long_asset === view.long_asset && v.short_asset === view.short_asset;
+      if (views.some(sameAssets)) {
+        error.textContent = "Já existe uma view para esses ativos. Remova a anterior para trocar o valor."; return;
+      }
+
+      views.push(view);
+      renderViews();
+    }
+
+    // Redesenha a lista de views, cada uma com um botão para remover.
+    function renderViews() {
+      const list = document.getElementById("views");
+      list.replaceChildren();
+      views.forEach((view, i) => {
+        const item = document.createElement("li");
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "remover";
+        remove.addEventListener("click", () => {
+          views.splice(i, 1);    // tira a view de posição i da lista
+          renderViews();
+        });
+        item.append(describeView(view), remove);
+        list.append(item);
+      });
+      document.getElementById("no-views").hidden = views.length > 0;
+      markStale();
+    }
+
+    // ---------- passo 4: carteira ----------
+
+    // 0.2686 -> "26,9%"; com sign, 0.012 -> "+1,2%"
+    function formatPct(x, sign = false) {
+      const text = (x * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
+      return sign && x > 0.0005 ? "+" + text : text;
+    }
+
+    // Envia os ativos e as views à API e mostra o resultado.
+    async function calculate() {
+      const error = document.getElementById("calc-error");
+      const button = document.getElementById("calculate");
+      error.textContent = "";
+
+      const tickers = selectedTickers();
+      if (tickers.length < MIN_ASSETS) {
+        error.textContent = `Selecione pelo menos ${MIN_ASSETS} ativos na seção 1.`;
+        return;
+      }
+      // views de ativos que foram desmarcados depois de criadas
+      const used = views.flatMap(v => v.type === "absolute" ? [v.asset] : [v.long_asset, v.short_asset]);
+      const missing = used.filter(t => !tickers.includes(t));
+      if (missing.length > 0) {
+        error.textContent = `Há views com ativos não selecionados: ${[...new Set(missing)].join(", ")}. `
+          + "Marque esses ativos ou remova as views.";
+        return;
+      }
+
+      // parâmetros (passo 5): só vão no pedido se preenchidos; senão valem os padrões da API
+      const request = { tickers: tickers, views: views };
+      const maxWeight = document.getElementById("max-weight").valueAsNumber;  // em %
+      const tau = document.getElementById("tau").valueAsNumber;
+      const name = document.getElementById("name").value.trim();
+      if (!Number.isNaN(maxWeight)) {
+        if (maxWeight <= 0 || maxWeight > 100) {
+          error.textContent = "O peso máximo deve ficar entre 0% e 100%."; return;
+        }
+        request.max_weight = maxWeight / 100;   // a API usa decimal: 50% -> 0.5
+      }
+      if (!Number.isNaN(tau)) {
+        if (tau <= 0) { error.textContent = "τ deve ser maior que zero."; return; }
+        request.tau = tau;
+      }
+      if (name) request.name = name;
+
+      button.disabled = true;               // evita dois cliques seguidos
+      button.textContent = "Calculando...";
+      let resp, body;
+      try {                                 // só a conversa com o servidor fica no try
+        resp = await fetch("/api/portfolio", {
+          method: "POST",                                    // envia dados
+          headers: { "Content-Type": "application/json" },  // avisa que o corpo é JSON
+          body: JSON.stringify(request),                     // objeto -> texto JSON
+        });
+        body = await resp.json();
+      } catch (e) {
+        error.textContent = "Erro: não foi possível falar com o servidor.";
+        return;
+      } finally {                           // roda com ou sem erro, mesmo depois do return
+        button.disabled = false;
+        button.textContent = "Calcular carteira";
+      }
+      if (!resp.ok) {
+        error.textContent = `Erro: ${body.error.message}`;  // mensagem da API (FR-API-04)
+        return;
+      }
+      renderResult(body);
+    }
+
+    // Célula com o peso em texto e uma barra proporcional ao lado (100% = 8rem).
+    function weightCell(row, w, cls) {
+      const cell = row.insertCell();
+      const box = document.createElement("div");
+      box.className = "bar-cell";
+      const bar = document.createElement("span");
+      bar.className = cls;
+      bar.style.width = `${w * 8}rem`;
+      box.append(formatPct(w), bar);
+      cell.append(box);
+    }
+
+    // Desenha a resposta da API: parâmetros usados, tabela de pesos e métricas.
+    function renderResult(body) {
+      const p = body.portfolio;
+      const par = p.parameters;
+      // RNF-11: todo parâmetro usado fica visível
+      document.getElementById("result-info").textContent =
+        `${p.name} | dados até ${formatDate(body.data_as_of)}`
+        + ` | τ = ${par.tau.toLocaleString("pt-BR")} | δ = ${par.delta.toLocaleString("pt-BR")}`
+        + ` | peso máximo ${formatPct(par.max_weight)}`;
+
+      const viewList = document.getElementById("result-views");
+      viewList.replaceChildren();
+      for (const v of p.views) {
+        const item = document.createElement("li");
+        item.textContent = describeView(v);
+        viewList.append(item);
+      }
+      if (p.views.length === 0) viewList.append("Sem views: carteira de equilíbrio.");
+
+      // uma linha por ativo: pesos BL e mercado, diferença, Π e μ
+      const rows = document.getElementById("weights");
+      rows.replaceChildren();
+      for (const [ticker, w] of Object.entries(p.weights)) {
+        const diff = w - body.market_weights[ticker];
+        const row = rows.insertRow();
+        row.insertCell().textContent = ticker;
+        weightCell(row, w, "bar");
+        weightCell(row, body.market_weights[ticker], "bar mkt");
+        const cell = row.insertCell();
+        cell.textContent = formatPct(diff, true);
+        cell.className = diff > 0.0005 ? "pos" : diff < -0.0005 ? "neg" : "";
+        row.insertCell().textContent = formatPct(body.expected_returns.pi[ticker]);
+        row.insertCell().textContent = formatPct(body.expected_returns.mu[ticker]);
+      }
+
+      const m = body.metrics;
+      const metrics = document.getElementById("metrics");
+      metrics.replaceChildren();
+      for (const [label, key] of [["Retorno esperado (μ), % a.a. acima do CDI", "expected_return"],
+                                  ["Volatilidade, % a.a.", "volatility"]]) {
+        const row = metrics.insertRow();
+        row.insertCell().textContent = label;
+        row.insertCell().textContent = formatPct(m.bl[key]);
+        row.insertCell().textContent = formatPct(m.market[key]);
+      }
+
+      document.getElementById("result").hidden = false;
+      document.getElementById("result").classList.remove("stale");
+      document.getElementById("stale-note").hidden = true;
+    }
+
+    // Se já há um resultado na tela e algo mudou, ele fica apagado e com um aviso.
+    function markStale() {
+      const result = document.getElementById("result");
+      if (result.hidden) return;
+      result.classList.add("stale");
+      document.getElementById("stale-note").hidden = false;
+    }
+
+    document.getElementById("view-type").addEventListener("change", onTypeChange);
+    document.getElementById("add-view").addEventListener("click", addView);
+    document.getElementById("calculate").addEventListener("click", calculate);
+    for (const id of ["max-weight", "tau", "name"]) {
+      document.getElementById(id).addEventListener("input", markStale);  // a cada tecla
+    }
+
+    checkHealth();
+    loadAssets();
+  </script>
+</body>
+</html>

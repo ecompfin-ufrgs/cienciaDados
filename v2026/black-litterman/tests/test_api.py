@@ -1,4 +1,4 @@
-"""Testes do bl/api/app.py (T-15, T-16, T-17 e FR-API-04)."""
+"""Testes do bl/api/app.py (T-15, T-16, T-17, FR-API-04 e a página do frontend)."""
 
 from __future__ import annotations
 
@@ -104,6 +104,17 @@ def test_erros_do_flask(client):
     check_error(client.get("/api/portfolio"), 405, "METHOD_NOT_ALLOWED")
     check_error(client.post("/api/portfolio", data="tickers=AAAA3"), 415, "UNSUPPORTED_MEDIA_TYPE")
     check_error(client.post("/api/portfolio", data="{tickers:", content_type="application/json"), 400, "INVALID_REQUEST")
+
+
+def test_pagina_do_frontend(client):
+    resp = client.get("/")
+    assert resp.status_code == 200 and resp.mimetype == "text/html"
+    assert 'fetch("/api/assets")' in resp.get_data(as_text=True)  # a página só usa a API
+
+
+def test_pagina_sem_arquivo(snapshot_path, tmp_path):
+    client = create_app(snapshot_path, frontend_dir=tmp_path).test_client()
+    check_error(client.get("/"), 404, "NOT_FOUND")
 
 
 def test_t15_sem_snapshot(client_sem_snapshot):
