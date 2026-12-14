@@ -249,6 +249,7 @@ Quando o usuário escolhe ativos, o `services` recorta Σ, e o `prior` renormali
 
 | Função | O que faz |
 |---|---|
+| `expected_returns(snapshot, tickers, views, params)` | Π (equilíbrio) e μ (posterior) dos ativos escolhidos, em % a.a. acima do CDI |
 | `build_portfolio(snapshot, tickers, views, params, name)` | Confere os ativos, recorta Σ e roda `prior → posterior → optimize` (T-14) |
 | `market_portfolio(snapshot, tickers)` | Carteira de mercado dos mesmos ativos, para comparar |
 | `save_portfolio(portfolio, directory)` | Grava o `Portfolio` em `dados/carteiras/<id>.json` |
@@ -263,7 +264,7 @@ python -m bl carteira --tickers PETR4 VALE3 ITUB4 WEGE3 --view "WEGE3=10" --view
 
 - **Views:** `ATIVO=q` (absoluta) e `A>B=q` (relativa), com q em % ao ano acima do CDI (A-08).
 - **Opções da carteira:** `--max-weight` (em %, padrão 50), `--tau`, `--name`, `--snapshot` e `--dir`. O δ vem do snapshot, porque Π depende dele.
-- **Saída:** pesos da carteira e da de mercado, a diferença e a volatilidade das duas. Erros de uso aparecem como mensagem, sem traceback.
+- **Saída:** pesos da carteira e da de mercado, a diferença, Π e μ de cada ativo, e o retorno esperado (pelo μ) e a volatilidade das duas carteiras. Erros de uso aparecem como mensagem, sem traceback.
 
 ## 6. Planejado
 

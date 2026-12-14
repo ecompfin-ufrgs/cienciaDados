@@ -1,9 +1,9 @@
 """
 Projeto de aplicação do modelo de Black Litterman
 O projeto calcula uma carteira ótima com base no modelo de Black-Litteman usando ativos mais liquidos do mercado de ações brasileiras.  
-Autor: 
+Autor: Vitor e Sergio
 Data de Criação: 2026-10-15
-Versão: 1.0.0
+Versão: 0.0.1
 
 Uso:
     python -m bl snapshot --tickers PETR4 VALE3 ITUB4 BBDC4 WEGE3 ABEV3 B3SA3 BBAS3
@@ -27,6 +27,7 @@ from bl.services.portfolio_builder import (
     PORTFOLIO_DIR,
     SNAPSHOT_PATH,
     build_portfolio,
+    expected_returns,
     load_snapshot,
     market_portfolio,
     save_portfolio,
@@ -64,15 +65,20 @@ def _cmd_carteira(args: argparse.Namespace, views: list[View]) -> None:
     params = ModelParameters(**kwargs)
     name = args.name or f"BL - {snap['data_as_of']:%m/%Y}"
 
+    retornos = expected_returns(snap, args.tickers, views, params)
     carteira = build_portfolio(snap, args.tickers, views, params, name)
     mercado = market_portfolio(snap, args.tickers)
     path = save_portfolio(carteira, args.dir)
 
     sigma = snap["sigma"]
+    mu = retornos["posterior"]
     table = carteira.compare(mercado).rename(columns={"esta": "BL", "outra": "mercado"})
+    table = table.join(retornos.rename(columns={"equilíbrio": "Π", "posterior": "μ"}))
     print(f"{carteira.name} | dados até {snap['data_as_of']} | peso máximo {params.max_weight:.0%}")
+    print("pesos e retornos esperados (Π, μ: % a.a. acima do CDI)")
     print((table * 100).round(1).to_string(float_format="{:.1f}%".format))
-    print(f"volatilidade: BL {carteira.volatility(sigma):.1%} | mercado {mercado.volatility(sigma):.1%}")
+    print(f"retorno esperado (μ): BL {carteira.expected_return(mu):.1%} | mercado {mercado.expected_return(mu):.1%}")
+    print(f"volatilidade:         BL {carteira.volatility(sigma):.1%} | mercado {mercado.volatility(sigma):.1%}")
     print(f"carteira gravada em {path}")
 
 

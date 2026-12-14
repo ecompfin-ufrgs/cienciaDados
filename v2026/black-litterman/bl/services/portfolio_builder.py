@@ -3,6 +3,7 @@
 Só importa domain (project.md §3): também vai rodar no servidor, que não importa data nem study.
 
     load_snapshot     lê o snapshot.json (a origem volta como dicionário)
+    expected_returns  Π (equilíbrio) e μ (posterior) dos ativos escolhidos, acima do CDI
     build_portfolio   recorta Σ para os ativos escolhidos e roda prior -> posterior -> optimize
     market_portfolio  carteira de mercado dos mesmos ativos, para comparar
     save_portfolio    grava a carteira (Portfolio) em dados/carteiras/<id>.json
@@ -54,6 +55,23 @@ def _check_tickers(snapshot: dict, tickers: list[str]) -> None:
         raise ValueError(f"ativos fora do snapshot: {missing}; disponíveis: {snapshot['tickers']}")
 
 
+def expected_returns(
+    snapshot: dict,
+    tickers: list[str],
+    views: list[View],
+    params: ModelParameters,
+) -> pd.DataFrame:
+    """Retornos esperados dos ativos escolhidos, em excesso ao CDI, ao ano.
+
+    Colunas: "equilíbrio" (Π, do prior) e "posterior" (μ, Π combinado com as views).
+    """
+    _check_tickers(snapshot, tickers)
+    sigma = snapshot["sigma"].loc[tickers, tickers]
+    pi = prior(snapshot["market_caps"], sigma, params)
+    mu = posterior(pi, views, sigma, params)
+    return pd.DataFrame({"equilíbrio": pi, "posterior": mu})
+
+
 def build_portfolio(
     snapshot: dict,
     tickers: list[str],
@@ -62,10 +80,8 @@ def build_portfolio(
     name: str,
 ) -> Portfolio:
     """Carteira Black-Litterman dos ativos escolhidos, na data dos dados do snapshot."""
-    _check_tickers(snapshot, tickers)
+    mu = expected_returns(snapshot, tickers, views, params)["posterior"]
     sigma = snapshot["sigma"].loc[tickers, tickers]
-    pi = prior(snapshot["market_caps"], sigma, params)
-    mu = posterior(pi, views, sigma, params)
     return optimize(mu, sigma, params, snapshot["data_as_of"], name)
 
 
