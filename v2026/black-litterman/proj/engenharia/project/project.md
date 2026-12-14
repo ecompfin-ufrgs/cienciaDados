@@ -268,6 +268,74 @@ python -m bl carteira --tickers PETR4 VALE3 ITUB4 WEGE3 --view "WEGE3=10" --view
 - **Opções da carteira:** `--max-weight` (em %, padrão 50), `--tau`, `--name`, `--snapshot` e `--dir`. O δ vem do snapshot, porque Π depende dele.
 - **Saída:** pesos da carteira e da de mercado, a diferença, Π e μ de cada ativo, e o retorno esperado (pelo μ) e a volatilidade das duas carteiras. Erros de uso aparecem como mensagem, sem traceback.
 
+### 5.5 Construção da carteira, módulo a módulo
+
+A carteira é construída em duas fases. A primeira junta os dados de mercado no snapshot; a segunda monta a carteira a partir dele.
+
+```text
+ FASE 1 — SNAPSHOT  (python -m bl snapshot --tickers ...)            só na máquina local
+ ─────────────────────────────────────────────────────────────────────────────────────
+ __main__._cmd_snapshot
+        │
+        ▼
+ study/snapshot.make_snapshot
+        │
+        ├─► data/pipeline.run_dataset("prices") ──► data/yahoo.fetch_prices ──┐
+        ├─► data/pipeline.run_dataset("cdi") ─────► data/bcb.fetch_cdi ───────┤ valida, grava em dados/
+        └─► data/pipeline.run_dataset("market_caps") ► data/yahoo.fetch_market_caps ┘ (+ Provenance)
+        │
+        ├─► core.simple_returns ─► core.excess_returns ─► core.covariance  =  Σ
+        │
+        └─► study/snapshot.build_snapshot ─► save_snapshot  ──►  dados/snapshot.json
+                                                                   (Σ, market caps, δ, data, origem)
+
+ FASE 2 — CARTEIRA  (python -m bl carteira --tickers ... --view ...)      local ou servidor
+ ─────────────────────────────────────────────────────────────────────────────────────
+ __main__._cmd_carteira
+        │   parse_view ─► domain/views (AbsoluteView, RelativeView)
+        │   domain/parameters.ModelParameters (τ, δ do snapshot, peso máximo)
+        ▼
+ services/portfolio_builder
+        │   load_snapshot ─► recorta Σ e market caps para os ativos escolhidos
+        │
+        ├─► expected_returns
+        │       domain/model.prior      Π = δ Σ w_mkt
+        │       domain/model.posterior  P, Q (pick_matrix), Ω (omega)  ─►  μ_BL
+        │
+        ├─► build_portfolio
+        │       domain/model.optimize   máx w'μ − δ/2 w'Σw  ─►  Portfolio (BL)
+        │
+        ├─► market_portfolio            w_mkt dos mesmos ativos ─►  Portfolio (mercado)
+        │
+        └─► save_portfolio  ──►  dados/carteiras/<id>.json
+        ▼
+ saída: pesos BL × mercado, Π, μ, retorno esperado e volatilidade
+```
+
+| # | Módulo e função | Entra | Sai |
+|---|---|---|---|
+| 1 | `data/yahoo.fetch_prices` | Tickers, início e fim | Preços de fim de mês (datas × tickers) |
+| 2 | `data/bcb.fetch_cdi` | Início e fim | CDI do mês (decimal ao mês); se o BCB cair, o último gravado |
+| 3 | `data/yahoo.fetch_market_caps` | Tickers e data | Market cap do último dia do mês (ações × fechamento) |
+| 4 | `data/pipeline.run_dataset` | Nome do conjunto | Dado validado, gravado em `dados/`, com a origem (`Provenance`) |
+| 5 | `core.simple_returns` e `excess_returns` | Preços e CDI | Retorno mensal acima do CDI |
+| 6 | `core.covariance` | Excesso de retorno | Σ anual (×12), simétrica e PSD |
+| 7 | `study/snapshot.build_snapshot` e `save_snapshot` | Σ, market caps, δ, data e origem | `dados/snapshot.json` |
+| 8 | `services/portfolio_builder.load_snapshot` | `snapshot.json` | Σ (DataFrame), market caps (Series), δ e data |
+| 9 | `__main__.parse_view` | `"WEGE3=10"`, `"ITUB4>BBDC4=3"` | `AbsoluteView` e `RelativeView` |
+| 10 | `domain/model.prior` | Market caps e Σ recortada | Π = δΣw_mkt, com w_mkt renormalizado nos ativos escolhidos |
+| 11 | `domain/model.posterior` | Π, views, Σ e τ | μ_BL = Π + τΣP'(PτΣP' + Ω)⁻¹(Q − PΠ), com Ω = diag(PτΣP') |
+| 12 | `domain/model.optimize` | μ_BL, Σ, δ e peso máximo | `Portfolio` que maximiza w'μ − δ/2·w'Σw, com soma 1, w ≥ 0 e w ≤ peso máximo |
+| 13 | `services/portfolio_builder.market_portfolio` | Market caps | `Portfolio` de mercado, para comparar |
+| 14 | `services/portfolio_builder.save_portfolio` | `Portfolio` | `dados/carteiras/<id>.json` |
+
+Papel de cada camada no fluxo:
+
+- **`data` e `core`:** só na máquina local; buscam os dados e calculam Σ.
+- **`study`:** junta tudo num arquivo só, o snapshot.
+- **`domain`:** a matemática do Black-Litterman e os objetos (views, parâmetros, `Portfolio`), sem I/O.
+- **`services`:** liga o snapshot ao `domain`. É a camada que a API vai chamar, no lugar do `__main__`.
+
 ## 6. Planejado
 
 As partes abaixo seguem as decisões da análise, mas ainda não têm assinaturas:
